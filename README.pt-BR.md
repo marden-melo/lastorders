@@ -22,9 +22,9 @@ lastorders  node server.js
 SIGTERM to http://localhost:3000/, with requests for 3 s more
 
 In progress       5 of 5 answered
-Open connections  the server closed them before another request was sent
-New connections   0 of 30 answered. refused, first at 53 ms
-Process           ended after 405 ms with exit code 0
+Open connections  closed by the server first, so no request was lost on them
+New connections   0 of 30 answered. refused, first at 54 ms
+Process           ended after 406 ms with exit code 0
 
 30 of 35 requests were lost.
 
@@ -55,6 +55,8 @@ No request was lost.
 
 O nome vem dos pubs ingleses. "Last orders" é o aviso de que o bar vai fechar: quem está dentro é atendido, e só então a porta se fecha.
 
+Os 5 segundos existem para durar mais que os 3 do teste. Em produção, espere pelo tempo que a sua plataforma continua mandando requisições.
+
 ## Por que ainda chegam requisições depois do sinal
 
 No Kubernetes, o sinal e a saída do balanceador de carga [começam ao mesmo tempo](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). Um não espera o outro, então algumas requisições ainda são enviadas a um servidor que já recebeu o sinal. `--window` é por quanto tempo isso dura aqui.
@@ -70,11 +72,11 @@ Algumas configurações param o tráfego antes, por exemplo com um `preStop` que
 | `New connections`  | As requisições que chegam depois do sinal são respondidas?                                                                             |
 | `Process`          | O processo parou sozinho, quando e com qual código de saída? Ou foi preciso matá-lo?                                                   |
 
-Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not tested`.
+Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not tested`. Se a página do `--slow` for mais rápida, o código de saída é 2, porque nada foi testado.
 
 Uma resposta com status 500 ou mais conta como perdida. Um 404 conta como respondida.
 
-Quando o primeiro processo de um container termina, o Linux mata os outros. O lastorders faz o mesmo quando o seu comando termina, então um servidor deixado para trás aparece como o que seria: uma perda.
+Quando o primeiro processo de um container termina, o Linux mata os outros. O lastorders faz o mesmo quando o seu comando termina, então um servidor deixado para trás aparece como o que seria: uma perda. Se o seu comando também inicia um banco de dados, use um que você possa perder.
 
 ## Teste a imagem, não só o comando
 
@@ -84,7 +86,7 @@ O mesmo comando pode parar bem no seu computador e mal em um container:
 npx lastorders -- docker run --rm -p 3000 my-image
 ```
 
-`-p 3000` é a porta dentro do container. O lastorders descobre a de fora, manda o sinal que a imagem pede e só remove o container que ele mesmo iniciou.
+`-p 3000` é a porta dentro do container. O lastorders descobre a de fora e manda o sinal que a imagem pede. Ele põe uma etiqueta (label) nesse container para achá-lo depois, e roda `sh` e `cat` dentro dele para ver qual processo tem a porta. Não mexe em nenhum outro container.
 
 Este é um mesmo servidor, que para bem, iniciado de seis formas. Medido com `node:24-slim` e no macOS:
 
@@ -111,18 +113,20 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
 | 1               | Requisições foram perdidas, ou o servidor não parou sozinho |
 | 2               | Não foi possível testar. O motivo é impresso                |
 
+O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` aqui.
+
 ## Opções
 
-| Opção                 |                                                                            |
-| --------------------- | -------------------------------------------------------------------------- |
-| `--slow <caminho>`    | Uma página demorada, para testar requisições em andamento                  |
-| `--url <url>`         | Onde o servidor responde. Sem ela, o lastorders descobre a porta e usa `/` |
-| `--window <s>`        | Por quanto tempo ainda chegam requisições depois do sinal. Padrão: 3       |
-| `--grace <s>`         | Quanto tempo o servidor tem para parar antes de ser morto. Padrão: 30      |
-| `--signal <nome>`     | O que enviar. Padrão: `SIGTERM`, ou o `STOPSIGNAL` da imagem               |
-| `--start-timeout <s>` | Quanto tempo o servidor tem para iniciar. Padrão: 30                       |
-| `--logs`              | Mostra o que o servidor imprime                                            |
-| `--json`              | Mostra o relatório em JSON                                                 |
+| Opção                 |                                                                                                                         |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `--slow <caminho>`    | Uma página que leve 200 ms ou mais, para testar requisições em andamento                                                |
+| `--url <url>`         | A página a usar, como `/products` ou `http://localhost:4000/products`. Sem ela, o lastorders descobre a porta e usa `/` |
+| `--window <s>`        | Por quanto tempo ainda chegam requisições depois do sinal. Padrão: 3                                                    |
+| `--grace <s>`         | Quanto tempo o servidor tem para parar antes de ser morto. Padrão: 30                                                   |
+| `--signal <nome>`     | O que enviar. Padrão: `SIGTERM`, ou o `STOPSIGNAL` da imagem                                                            |
+| `--start-timeout <s>` | Quanto tempo o servidor tem para iniciar. Padrão: 30                                                                    |
+| `--logs`              | Mostra o que o servidor imprime                                                                                         |
+| `--json`              | Mostra o relatório em JSON                                                                                              |
 
 30 segundos é o padrão do [Kubernetes](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). O `docker stop` [espera 10](https://docs.docker.com/reference/cli/docker/container/stop/), então use `--grace 10` se é ele que para o seu servidor.
 
@@ -135,6 +139,7 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
   "ok": false,
   "command": "node server.js",
   "url": "http://localhost:3000/",
+  "status": 200,
   "signal": "SIGTERM",
   "windowMs": 3000,
   "graceMs": 30000,
@@ -163,16 +168,16 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
       "how": {
         "refused": 30
       },
-      "firstLostAtMs": 55,
+      "firstLostAtMs": 52,
       "notTested": null
     }
   },
   "process": {
-    "pid": 58727,
+    "pid": 73526,
     "server": null,
     "serverLeftRunning": false,
     "stoppedByItself": true,
-    "afterMs": 439,
+    "afterMs": 409,
     "exitCode": 0,
     "exitSignal": null
   },
@@ -188,10 +193,12 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
 }
 ```
 
-- `ok` é `false` quando há `findings`, e `null` quando não foi possível testar. Nesse caso, os únicos outros campos são `error` e `output`, com as últimas linhas do servidor.
+- `ok` é `false` quando há `findings`, e `null` quando não foi possível testar. Nesse caso, os únicos outros campos são `lastorders`, `error` e `output`, com as últimas linhas do servidor.
+- `status` é o que a página respondeu antes do sinal.
 - `how` conta as requisições perdidas por tipo: `refused` (recusada), `closed` (conexão fechada antes de qualquer resposta), `cut` (cortada no meio da resposta) e `error` (status 500 ou mais).
 - `findings[].id` é um destes: `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use-o em scripts, porque os textos podem mudar.
 - `process.server` aparece quando o processo que tem a porta não é o que recebeu o sinal.
+- `notes` são avisos úteis. Não mudam o `ok`.
 
 </details>
 
@@ -208,7 +215,7 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
 
 ## Testado com
 
-Cada um com a sua forma usual de fechar. Esperar alguns segundos antes bastou para não perder nada onde isso foi testado (Express, Fastify, NestJS e Go).
+Cada um com a sua forma usual de fechar. Esperar alguns segundos antes disso bastou para não perder nada nos quatro em que foi testado: Express, Fastify, NestJS e Go.
 
 | Servidor                             | Em andamento | Conexões novas |
 | ------------------------------------ | ------------ | -------------- |
@@ -220,6 +227,8 @@ Cada um com a sua forma usual de fechar. Esperar alguns segundos antes bastou pa
 | Uvicorn 0.58                         | Respondidas  | Recusadas      |
 | Gunicorn 27.0, com threads           | Respondidas  | Recusadas      |
 | Go 1.27, `Shutdown()`                | Respondidas  | Recusadas      |
+| Deno 2.9, `shutdown()`               | Respondidas  | Recusadas      |
+| Puma 8.2                             | Respondidas  | Recusadas      |
 | Java 17, `HttpServer.stop()`         | Respondidas  | Recusadas      |
 | nginx 1.31, imagem oficial           | Não testado  | Recusadas      |
 | Caddy 2.11, imagem oficial           | Não testado  | Recusadas      |
