@@ -19,6 +19,8 @@ export class Server {
   readonly pid: number
   /** The process with the port, when it is not in a container. */
   main: Process | undefined
+  /** Whether it has answered. */
+  ready = false
   /** Whether it was still running when the command ended. */
   leftRunning = false
   exit: Exit | undefined
@@ -88,15 +90,19 @@ export class Server {
 
   /** Kills what is left. Nothing that this command started may stay behind. */
   async stop(): Promise<void> {
-    if (this.container) await this.container.kill()
-    if (!this.pid) return this.container?.forget()
+    await this.container?.stop()
+    if (!this.pid) return
     for (const end = performance.now() + 5000; performance.now() < end; await sleep(50)) {
       const left = await this.family()
       if (!left.length) break
       this.#killGroup()
       for (const { pid } of left) kill(pid)
     }
-    this.container?.forget()
+    // The container can appear just after its command is gone, if it was still being created.
+    if (this.container && !this.ready) {
+      await sleep(500)
+      await this.container.stop()
+    }
   }
 
   #killGroup(): void {

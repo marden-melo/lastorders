@@ -68,12 +68,11 @@ test('reads URLs in the ways people write them', () => {
   assert.equal(readUrl('/products'), '/products')
 })
 
-test('asks Docker for the id of the container, and touches no other command', () => {
-  const container = Container.from(['docker', 'run', '--rm', 'my-app'])!
-  const [program, run, option, , ...rest] = container.command
-  assert.deepEqual([program, run, option, rest], ['docker', 'run', '--cidfile', ['--rm', 'my-app']])
-  assert.equal(container.id, undefined)
-  container.forget()
+test('labels the container to find it later, and touches no other command', () => {
+  const { command } = Container.from(['docker', 'run', '--rm', 'my-app'])!
+  const [program, run, option, label, ...rest] = command
+  assert.deepEqual([program, run, option, rest], ['docker', 'run', '--label', ['--rm', 'my-app']])
+  assert.match(label!, /^lastorders=[\w-]{36}$/)
   assert.equal(Container.from(['docker', 'compose', 'up']), undefined)
   assert.equal(Container.from(['node', 'run']), undefined)
 })

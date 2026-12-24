@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { constants, tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:os'
+import { basename } from 'node:path'
 import { promisify } from 'node:util'
 import { hasNoHandler, parseProcNet } from './processes.ts'
 import type { ProcessName } from './processes.ts'
@@ -46,13 +46,13 @@ export function readInside(text: string, port: number) {
 export class Container {
   readonly command: string[]
   readonly #program: string
-  readonly #folder: string
+  readonly #label = `lastorders=${randomUUID()}`
+  #id = ''
 
   private constructor(program: string, before: string[], after: string[]) {
     this.#program = program
-    this.#folder = mkdtempSync(join(tmpdir(), 'lastorders-'))
     // The only way to know which container is ours, to ask about it and to stop it at the end.
-    this.command = [program, ...before, '--cidfile', join(this.#folder, 'id'), ...after]
+    this.command = [program, ...before, '--label', this.#label, ...after]
   }
 
   static from(command: readonly string[]): Container | undefined {
@@ -63,14 +63,6 @@ export class Container {
     return new Container(program, args.slice(0, run + 1), args.slice(run + 1))
   }
 
-  get id(): string | undefined {
-    try {
-      return readFileSync(join(this.#folder, 'id'), 'utf8').trim() || undefined
-    } catch {
-      return undefined
-    }
-  }
-
   /** The ports of this computer that lead to the container. */
   async ports(): Promise<number[]> {
     const text = await this.#ask('port')
@@ -79,7 +71,7 @@ export class Container {
 
   /** The signal that stopping this container sends. An image can choose it with STOPSIGNAL. */
   async stopSignal(): Promise<string> {
-    return (await this.#ask('inspect', ['--format', '{{.Config.StopSignal}}'])).trim()
+    return (await this.#ask('inspect', '--format', '{{.Config.StopSignal}}')).trim()
   }
 
   /**
@@ -90,9 +82,8 @@ export class Container {
     const inside = /^(\d+)\/tcp -> .*$/gm
     const lines = (await this.#ask('port')).matchAll(inside)
     const line = [...lines].find(([text]) => text.endsWith(`:${port}`))
-    const { id } = this
-    if (!line || !id) return undefined
-    return readInside(await this.#run(['exec', id, 'sh', '-c', LIST_INSIDE]), Number(line[1]))
+    if (!line) return undefined
+    return readInside(await this.#ask('exec', 'sh', '-c', LIST_INSIDE), Number(line[1]))
   }
 
   /**
@@ -100,24 +91,25 @@ export class Container {
    * sending it: Node.js has a handler of its own until the first signal arrives.
    */
   async ignores(signal: NodeJS.Signals): Promise<boolean> {
-    const { id } = this
-    return (
-      id !== undefined &&
-      hasNoHandler(await this.#run(['exec', id, 'cat', '/proc/1/status']), signal)
-    )
+    return hasNoHandler(await this.#ask('exec', 'cat', '/proc/1/status'), signal)
   }
 
-  async kill(): Promise<void> {
+  /** Stops it, and removes it if it was interrupted before it had started. */
+  async stop(): Promise<void> {
     await this.#ask('kill')
+    const created = await this.#find('--filter', 'status=created')
+    if (created) await this.#run(['rm', created])
   }
 
-  forget(): void {
-    rmSync(this.#folder, { recursive: true, force: true })
+  /** What the program answers about the container, or nothing if it can't. */
+  async #ask(question: string, ...rest: string[]): Promise<string> {
+    this.#id ||= await this.#find()
+    return this.#id ? this.#run([question, this.#id, ...rest]) : ''
   }
 
-  #ask(question: string, options: string[] = []): Promise<string> {
-    const { id } = this
-    return id ? this.#run([question, ...options, id]) : Promise.resolve('')
+  async #find(...filters: string[]): Promise<string> {
+    const label = `label=${this.#label}`
+    return (await this.#run(['ps', '--all', '--quiet', '--filter', label, ...filters])).trim()
   }
 
   #run(args: string[]): Promise<string> {

@@ -85,6 +85,7 @@ export async function observe(
   try {
     await server.started
     const { target, status } = await waitForServer(server, place, options.startTimeoutMs)
+    server.ready = true
     const seen = await stopWithTraffic(server, target, place.path, connections, options)
     return { ...seen, status }
   } finally {

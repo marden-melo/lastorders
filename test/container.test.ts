@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { dirname } from 'node:path'
 import { describe, test } from 'node:test'
-import { DRAIN, ids, report, serverFile, WINDOW } from './helpers.ts'
+import { DRAIN, finish, ids, report, serverFile, start, WINDOW } from './helpers.ts'
 
 // CI pulls it before the tests. Here they only run if you already have it.
 const IMAGE = 'node:24-slim'
@@ -51,6 +52,20 @@ describe('in a container', { concurrency: 3, skip: missing && `no image ${IMAGE}
     const seen = await run('init', ['--init'], node(...DRAIN))
     assert.deepEqual(ids(seen), [])
     assert.equal(seen.process.server, null)
+  })
+
+  test('Ctrl+C at any moment leaves no container', async () => {
+    const moments = [300, 600, 1000, 2000].map(async (ms) => {
+      const label = ['--label', `${LABEL}=interrupted`]
+      const child = start(['--', ...container(label, node('ignore'))])
+      const ending = finish(child)
+      await sleep(ms)
+      child.kill('SIGINT')
+      // The first one can come before lastorders is ready for it, and then nothing had started.
+      assert.ok([130, null].includes((await ending).code))
+    })
+    await Promise.all(moments)
+    assert.equal(left('interrupted'), '')
   })
 
   test('uses the signal that the image asks for', async () => {
