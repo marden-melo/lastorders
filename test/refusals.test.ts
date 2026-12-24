@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { describe, test } from 'node:test'
+import { lastorders, server, together, windows } from './helpers.ts'
+
+test('says on Windows that there is nothing to test there', { skip: !windows }, async () => {
+  const { code, stderr } = await lastorders(server('close'))
+  assert.equal(code, 2)
+  assert.match(stderr, /Windows has no SIGTERM/)
+})
+
+describe('what cannot be tested', together, () => {
+  const refused = async (args: string[], message: RegExp, env?: NodeJS.ProcessEnv) => {
+    const { code, stdout, stderr } = await lastorders(args, env)
+    assert.match(stderr, message)
+    assert.equal(code, 2)
+    assert.equal(stdout, '')
+  }
+
+  test('a command that does not exist', () => refused(['--', 'no-such-command'], /no such command/))
+  test('a server that crashes shows what it printed', () =>
+    refused(server('crash'), /exit code 4 before the server answered[^]*no database here/))
+  test('a server that crashes on the first request', () =>
+    refused(server('crash-on-request'), /exit code 3/))
+  test('a command that opens no port', () =>
+    refused(['--start-timeout', '1', ...server('silent')], /opened no port within 1 s/))
+  test('a port that does not speak HTTP', () =>
+    refused(['--start-timeout', '1', ...server('not-http')], /gave no HTTP answer/))
+  test('a page that always fails', () =>
+    refused(['--start-timeout', '1', ...server('broken')], /answers 500 at \//))
+  test('a page that never ends', () =>
+    refused(['--start-timeout', '1', ...server('stream')], /never ends/))
+  test('two ports', () =>
+    refused(server('two-ports'), /Choose one: --url http:\/\/localhost:\d+ or/))
+  test('a slow page that does not exist', () =>
+    refused(['--slow', '/missing', ...server('close')], /\/missing, answered 404/))
+  test('another computer', () =>
+    refused(['--url', 'http://192.0.2.1', ...server('close')], /is not this computer/))
+
+  test('a port that is already in use', async (t) => {
+    const other = createServer().listen(0, '127.0.0.1')
+    t.after(() => other.close())
+    await once(other, 'listening')
+    const { port } = other.address() as AddressInfo
+    await refused(['--url', `http://127.0.0.1:${port}`, ...server('close')], /already using port/)
+  })
+
+  test('with --json, the reason is JSON too', async () => {
+    const { code, stdout } = await lastorders(['--json', ...server('crash')])
+    assert.equal(code, 2)
+    const { ok, error, output } = JSON.parse(stdout)
+    assert.equal(ok, null)
+    assert.match(error, /exit code 4/)
+    assert.match(output, /no database here/)
+  })
+})

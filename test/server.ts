@@ -1,0 +1,77 @@
+// A server that stops in the way its first argument says.
+import { spawn } from 'node:child_process'
+import http from 'node:http'
+import net from 'node:net'
+import type { Socket } from 'node:net'
+
+const [mode = '', value = '0'] = process.argv.slice(2)
+const ms = Number(value)
+let leaving = false
+const old = new Set<Socket>()
+
+const server = http.createServer((request, response) => {
+  if (request.url === '/slow') return void setTimeout(() => response.end('slow'), 600)
+  if (request.url === '/missing') return void response.writeHead(404).end()
+  if (mode === 'broken') return void response.writeHead(500).end()
+  if (mode === 'stream') return void response.write('and so on')
+  if (mode === 'crash-on-request') process.exit(3)
+  if (leaving && mode === 'refuse-politely') return void response.writeHead(503).end()
+  if (leaving && mode === 'cut-open-connections' && old.has(request.socket)) {
+    return void request.socket.destroy()
+  }
+  if (mode === 'no-keep-alive') response.setHeader('Connection', 'close')
+  response.end('ok')
+})
+if (mode === 'cut-open-connections') server.on('connection', (socket) => leaving || old.add(socket))
+
+/** Waits for the requests in progress, as server.close() does, then ends. */
+const close = () => server.close(() => process.exit(0))
+/** Waits for the idle connections too. */
+const closeOnlyThePort = () => net.Server.prototype.close.call(server, () => process.exit(0))
+
+const onSignal: Record<string, () => void> = {
+  close,
+  'exit-now': () => process.exit(0),
+  drain: () => setTimeout(close, ms),
+  'no-keep-alive': () => setTimeout(close, ms),
+  'refuse-politely': () => setTimeout(close, ms),
+  'cut-open-connections': () => setTimeout(close, ms),
+  ignore: () => {},
+  'wait-for-idle': closeOnlyThePort,
+  'forget-a-timer': () => {
+    setInterval(() => {}, 1000)
+    server.close()
+  },
+}
+const handler = onSignal[mode]
+if (handler) {
+  process.on('SIGTERM', () => {
+    leaving = true
+    handler()
+  })
+}
+if (mode === 'only-sigint') process.on('SIGINT', () => setTimeout(close, ms))
+
+switch (mode) {
+  case 'crash':
+    console.error('no database here')
+    process.exit(4)
+    break
+  case 'silent':
+    setInterval(() => {}, 1000)
+    break
+  case 'not-http':
+    net.createServer((socket) => socket.end('hello\n')).listen(0, '127.0.0.1')
+    break
+  case 'two-ports':
+    http.createServer((_, response) => response.end('metrics')).listen(0, '127.0.0.1')
+    server.listen(0, '127.0.0.1')
+    break
+  case 'child-in-another-group':
+    spawn(process.execPath, [import.meta.filename, 'ignore'], { detached: true, stdio: 'ignore' })
+    process.on('SIGTERM', () => {})
+    break
+  default:
+    server.listen(Number(process.env.TEST_PORT ?? 0), '127.0.0.1')
+}
+if (process.env.TEST_PID) console.log(`pid ${process.pid}`)

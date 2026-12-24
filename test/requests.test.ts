@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { DRAIN, ids, report, server, together, WINDOW } from './helpers.ts'
+
+describe('what happens to the requests', together, () => {
+  test('a server that keeps answering, then waits, loses nothing', async () => {
+    const seen = await report([...WINDOW, '--slow', '/slow', '--', ...server(...DRAIN)])
+    assert.deepEqual(ids(seen), [])
+    assert.equal(seen.code, 0)
+    const { inProgress, reusedConnections, newConnections } = seen.requests
+    assert.equal(inProgress.sent, 5)
+    assert.equal(inProgress.answered, 5)
+    assert.ok(reusedConnections.sent > 0 && reusedConnections.lost === 0)
+    assert.ok(newConnections.sent > 0 && newConnections.lost === 0)
+    assert.equal(seen.process.exitCode, 0)
+    assert.ok(seen.process.afterMs! >= 1500)
+  })
+
+  test('server.close() alone finishes what is open and refuses the rest', async () => {
+    const seen = await report([...WINDOW, '--slow', '/slow', '--', ...server('close')])
+    assert.equal(seen.code, 1)
+    assert.deepEqual(ids(seen), ['new-requests-lost'])
+    assert.match(seen.findings[0]!.title, /stopped accepting connections before it ended/)
+    assert.equal(seen.requests.inProgress.lost, 0)
+    assert.equal(seen.requests.newConnections.answered, 0)
+    assert.equal(seen.requests.reusedConnections.lost, 0)
+    assert.equal(seen.requests.reusedConnections.closedByServer, 5)
+  })
+
+  test('without traffic after the signal, server.close() is enough', async () => {
+    const seen = await report(['--window', '0', '--slow', '/slow', '--', ...server('close')])
+    assert.equal(seen.code, 0)
+    assert.equal(seen.requests.inProgress.answered, 5)
+    assert.match(seen.requests.newConnections.notTested!, /--window 0/)
+  })
+
+  test('a server with no handler loses everything', async () => {
+    const seen = await report([...WINDOW, '--slow', '/slow', '--', ...server('none')])
+    assert.equal(seen.code, 1)
+    assert.deepEqual(ids(seen), ['ended-at-once'])
+    assert.equal(seen.requests.inProgress.lost, 5)
+    assert.equal(seen.process.exitSignal, 'SIGTERM')
+    if (process.platform === 'linux') assert.match(seen.findings[0]!.detail, /Nothing in it/)
+  })
+
+  test('a handler that exits at once cuts the requests in progress', async () => {
+    const seen = await report([...WINDOW, '--slow', '/slow', '--', ...server('exit-now')])
+    assert.deepEqual(ids(seen), ['in-progress-cut', 'new-requests-lost'])
+    assert.match(seen.findings[1]!.title, /^The server ended after/)
+  })
+
+  test('an answer of 503 while leaving is a lost request', async () => {
+    const seen = await report([...WINDOW, '--', ...server('refuse-politely', '1500')])
+    assert.deepEqual(ids(seen), ['new-requests-lost'])
+    assert.ok(seen.requests.newConnections.how.error)
+    assert.match(seen.findings[0]!.title, /answered with an error/)
+  })
+
+  test('connections that are cut when they are used again', async () => {
+    const seen = await report([...WINDOW, '--', ...server('cut-open-connections', '1500')])
+    assert.deepEqual(ids(seen), ['reused-connections-cut'])
+    assert.equal(seen.requests.newConnections.lost, 0)
+    assert.equal(seen.requests.reusedConnections.how.closed, 5)
+  })
+
+  test('a server without keep-alive has no connections to use again', async () => {
+    const seen = await report([...WINDOW, '--', ...server('no-keep-alive', '1500')])
+    assert.equal(seen.code, 0)
+    assert.match(seen.requests.reusedConnections.notTested!, /closes the connection/)
+  })
+
+  test('a page that is too fast is not counted as tested', async () => {
+    const seen = await report([...WINDOW, '--', ...server(...DRAIN)])
+    assert.equal(seen.code, 0)
+    assert.equal(seen.requests.inProgress.sent, 0)
+    assert.match(seen.requests.inProgress.notTested!, /too fast/)
+  })
+})
