@@ -138,12 +138,16 @@ async function main(own: string[], command: string[], json: boolean): Promise<nu
     )
   }
   let server: Server | undefined
+  let interrupted = false
   for (const [signal, code] of [
     ['SIGINT', 130],
     ['SIGTERM', 143],
     ['SIGHUP', 129],
   ] as const) {
-    process.once(signal, () => {
+    process.on(signal, () => {
+      // People press Ctrl+C again when nothing happens. The server still has to be stopped.
+      if (interrupted) return
+      interrupted = true
       void (server?.stop() ?? Promise.resolve()).finally(() => process.exit(code))
     })
   }

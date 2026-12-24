@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readSignal } from './container.ts'
 import { NotTested } from './errors.ts'
-import { isPortTaken, resolveUrl, waitForServer } from './find.ts'
+import { endedEarly, isPortTaken, resolveUrl, waitForServer } from './find.ts'
 import type { Where } from './find.ts'
 import { isRunning } from './processes.ts'
 import type { ProcessName } from './processes.ts'
@@ -127,7 +127,7 @@ async function stopWithTraffic(
     await Promise.all([sleep(lead), Promise.race([later, sleep(lead * 1.5)])])
   }
   if (server.exit) {
-    throw new NotTested('The server ended before it was told to stop.', server.output)
+    throw endedEarly(server, 'before it was told to stop')
   }
 
   const signalledAt = performance.now()

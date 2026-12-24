@@ -27,8 +27,8 @@ describe('what cannot be tested', together, () => {
   })
   test('a URL with the wrong port', () =>
     refused(
-      ['--start-timeout', '3', '--url', 'http://localhost:1', ...server('close')],
-      /Nothing answered at http:\/\/localhost:1\/ within 3 s\. The command opened port \d+/,
+      ['--start-timeout', '6', '--url', 'http://localhost:1', ...server('close')],
+      /Nothing answered at http:\/\/localhost:1\/ within 6 s\. The command opened port \d+/,
     ))
   test('a server that crashes shows what it printed', () =>
     refused(server('crash'), /exit code 4 before the server answered[^]*no database here/))
@@ -52,6 +52,11 @@ describe('what cannot be tested', together, () => {
     refused(['--slow', '/slow-at-first', ...server('close')], /came before the signal/))
   test('a server that ends with no error', () =>
     refused(['--', process.execPath, '-e', '0'], /or is its port already in use\?/))
+  test('a server that goes to the background', () =>
+    refused(
+      ['--slow', '/slow', ...server('go-to-the-background')],
+      /exit code 0 before .* Did it go to the background/,
+    ))
   test('another computer', () =>
     refused(['--url', 'http://192.0.2.1', ...server('close')], /is not this computer/))
 

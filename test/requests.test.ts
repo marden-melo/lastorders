@@ -56,6 +56,13 @@ describe('what happens to the requests', together, () => {
     assert.equal(seen.requests.inProgress.lost, 5)
   })
 
+  test('requests that arrived late and were cut count as in progress', async () => {
+    const url = ['--url', '/slow?ms=1200', '--window', '0.5']
+    const seen = await report([...url, '--', ...server('drain-then-cut', '900')])
+    assert.deepEqual(ids(seen), ['in-progress-cut'])
+    assert.ok(seen.requests.newConnections.lost > 0)
+  })
+
   test('a server that keeps answering, but not for long enough', async () => {
     const args = ['--window', '1.5', '--slow', '/slow', '--', ...server('drain', '700')]
     const seen = await report(args)

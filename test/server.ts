@@ -100,6 +100,10 @@ switch (mode) {
     process.on('SIGTERM', close)
     break
   }
+  case 'go-to-the-background':
+    spawn(process.execPath, [import.meta.filename, 'none'], { detached: true, stdio: 'ignore' })
+    setTimeout(() => process.exit(0), 1500)
+    break
   case 'child-in-another-group':
     spawn(process.execPath, [import.meta.filename, 'ignore'], { detached: true, stdio: 'ignore' })
     process.on('SIGTERM', () => {})

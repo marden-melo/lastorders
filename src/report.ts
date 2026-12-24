@@ -182,21 +182,25 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
     ]
   }
   const findings: Finding[] = []
-  if (inProgress.lost) {
+  // The traffic was over, so these had been accepted and were still waiting for their answer.
+  const late = [reused, fresh].filter((item) => item.lost && item.firstLostAtMs! >= seen.windowMs)
+  const cut = late.reduce((sum, item) => sum + item.lost, inProgress.lost)
+  if (cut) {
+    const first = Math.min(...[inProgress, ...late].map((item) => item.firstLostAtMs ?? Infinity))
     findings.push({
       id: 'in-progress-cut',
-      title: `${plural(inProgress.lost)} in progress did not get an answer.`,
+      title: `${plural(cut)} in progress did not get an answer.`,
       detail:
-        `The first one was lost ${seconds(inProgress.firstLostAtMs!)} after ${signal}, and the ` +
+        `The first one was lost ${seconds(first)} after ${signal}, and the ` +
         `process ended after ${seconds(exit.at)}.` +
-        (inProgress.answered
+        (inProgress.lost && inProgress.answered
           ? ` The other ${inProgress.answered} were answered. If the server takes only a few at a ` +
             'time, the lost ones were still waiting in line.'
           : ''),
       fix: 'wait for the open requests before you exit. In Node.js, exit from the callback of server.close().',
     })
   }
-  if (fresh.lost) {
+  if (fresh.lost && !late.includes(fresh)) {
     findings.push({
       id: 'new-requests-lost',
       title: whatHappenedToNew(seen, fresh),
@@ -209,7 +213,7 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
           : 'after the signal, keep answering for a few seconds, and only then stop accepting connections.') +
         ' If your platform stops the traffic first, test with --window 0.',
     })
-  } else if (reused.lost) {
+  } else if (reused.lost && !late.includes(reused)) {
     findings.push({
       id: 'reused-connections-cut',
       title: `${plural(reused.lost)} on open connections did not get an answer.`,

@@ -8,7 +8,7 @@ import type { Server } from './server.ts'
 import { getOnce } from './traffic.ts'
 import type { Target } from './traffic.ts'
 
-const EVERY_MS = 100
+const EVERY_MS = 200
 
 /** Where to send the requests. With no targets, the port has to be found. */
 export interface Place {
@@ -90,7 +90,7 @@ export async function waitForServer(
     let answers = await ask(place.targets ?? (await openTargets(server, seen.ports)))
     if (answers.length && !place.targets) {
       // Another port, such as one for metrics, can open right after the first.
-      await sleep(3 * EVERY_MS)
+      await sleep(2 * EVERY_MS)
       answers = await ask(await openTargets(server, seen.ports))
       const ports = new Set(answers.map(({ target }) => target.port))
       const pages = answers.filter(({ status }) => status! < 400)
@@ -127,15 +127,11 @@ async function openTargets(server: Server, seenPorts: number[]): Promise<Target[
   })
 }
 
-function endedEarly(server: Server): NotTested {
+export function endedEarly(server: Server, when = 'before the server answered'): NotTested {
   const { code, signal } = server.exit!
   const how = signal ? `by ${signal}` : `with exit code ${code}`
-  const hint = server.leftRunning
-    ? ' The server went on in the background, and it has to stay in front.'
-    : code === 0
-      ? ' Did it go to the background, or is its port already in use?'
-      : ''
-  return new NotTested(`The command ended ${how} before the server answered.${hint}`, server.output)
+  const hint = code === 0 ? ' Did it go to the background, or is its port already in use?' : ''
+  return new NotTested(`The command ended ${how} ${when}.${hint}`, server.output)
 }
 
 function neverAnswered(
