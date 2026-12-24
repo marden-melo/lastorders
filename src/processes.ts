@@ -29,14 +29,13 @@ export const sameProcess = (a: Process, b: Process) => a.pid === b.pid && a.star
 
 /** The processes among all of these that came from the root, and the known ones still running. */
 export function familyOf(root: number, all: Process[], known: Process[] = []): Process[] {
+  const isKnown = (item: Process) => known.some((other) => sameProcess(item, other))
+  // Once the root has ended, a stranger can get its pid, and a group with the same number.
+  const taken =
+    known.some(({ pid }) => pid === root) && all.some((item) => item.pid === root && !isKnown(item))
   const members = new Set(
     all
-      .filter(
-        (item) =>
-          item.pid === root ||
-          item.group === root ||
-          known.some((other) => sameProcess(item, other)),
-      )
+      .filter((item) => isKnown(item) || (!taken && (item.pid === root || item.group === root)))
       .map(({ pid }) => pid),
   )
   for (let before = -1; before !== members.size;) {

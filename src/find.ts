@@ -40,7 +40,9 @@ export async function resolveUrl(url: Where): Promise<Place> {
   })
   const here = Object.values(networkInterfaces()).flatMap((list) => list!.map((i) => i.address))
   const addresses = found.map(({ address }) => address)
-  if (!addresses.every((address) => /^127\.|^::1$/.test(address) || here.includes(address))) {
+  // Many servers print the address that they listen on, such as http://0.0.0.0:3000.
+  const local = (address: string) => /^127\.|^::1$|^0\.0\.0\.0$|^::$/.test(address)
+  if (!addresses.every((address) => local(address) || here.includes(address))) {
     throw new NotTested(
       `${name} is not this computer. lastorders starts the server here and sends requests ` +
         'only to it, so --url has to be a local address such as http://localhost:3000.',

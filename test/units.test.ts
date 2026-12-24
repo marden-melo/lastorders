@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { Container, readInside, readSignal } from '../src/container.ts'
-import { readUrl } from '../src/find.ts'
+import { readUrl, resolveUrl } from '../src/find.ts'
 import { wrap } from '../src/format.ts'
 import { familyOf, hasNoHandler, parseProcNet } from '../src/processes.ts'
 import type { Process } from '../src/processes.ts'
@@ -32,6 +32,12 @@ describe('the family of a process', () => {
     const known = [item(20, 10, 20), item(21, 10, 21)]
     const all = [item(20, 1, 20), item(21, 1, 21, 'later')]
     assert.deepEqual(pids(familyOf(10, all, known)), [20])
+  })
+
+  test('does not take in a stranger that got the pid of the root', () => {
+    const known = [item(10, 1, 10), item(11, 10, 10)]
+    const all = [item(10, 1, 10, 'later'), item(12, 10, 10, 'later'), item(11, 1, 10)]
+    assert.deepEqual(pids(familyOf(10, all, known)), [11])
   })
 })
 
@@ -66,6 +72,11 @@ test('reads URLs in the ways people write them', () => {
     assert.equal(String(readUrl(text)), expected)
   }
   assert.equal(readUrl('/products'), '/products')
+})
+
+test('accepts the address that a server prints when it listens on all of them', async () => {
+  const { targets } = await resolveUrl(readUrl('http://0.0.0.0:3000'))
+  assert.deepEqual(targets, [{ address: '0.0.0.0', port: 3000, host: '0.0.0.0:3000' }])
 })
 
 test('labels the container to find it later, and touches no other command', () => {

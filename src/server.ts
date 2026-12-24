@@ -95,7 +95,7 @@ export class Server {
     for (const end = performance.now() + 5000; performance.now() < end; await sleep(50)) {
       const left = await this.family()
       if (!left.length) break
-      this.#killGroup()
+      if (!this.exit) this.#killGroup()
       for (const { pid } of left) kill(pid)
     }
     // The container can appear just after its command is gone, if it was still being created.
