@@ -117,6 +117,12 @@ function readOptions(own: string[], command: string[]): Options {
   return options
 }
 
+/** Without this, a long wait looks as if lastorders was the one that got stuck. */
+function sayWaiting(ms: number): void {
+  if (!process.stderr.isTTY) return
+  console.error(`The server is still running. Waiting up to ${Math.ceil(ms / 1000)} s for it...\n`)
+}
+
 async function main(own: string[], command: string[], json: boolean): Promise<number> {
   if (own.includes('-h') || own.includes('--help')) {
     console.log(HELP)
@@ -151,7 +157,7 @@ async function main(own: string[], command: string[], json: boolean): Promise<nu
       void (server?.stop() ?? Promise.resolve()).finally(() => process.exit(code))
     })
   }
-  const report = makeReport(await observe(options, (started) => (server = started)))
+  const report = makeReport(await observe(options, (started) => (server = started), sayWaiting))
   if (json) {
     console.log(JSON.stringify(report, null, 2))
   } else {
@@ -166,7 +172,11 @@ const json = own.includes('--json')
 try {
   process.exitCode = await main(own, command, json)
 } catch (error) {
-  if (!(error instanceof UsageError || error instanceof NotTested)) throw error
+  if (!(error instanceof UsageError || error instanceof NotTested)) {
+    console.error('lastorders failed. Please report it with what is below:')
+    console.error(error)
+    process.exit(2)
+  }
   const output = error instanceof NotTested ? error.output : ''
   if (json)
     console.log(

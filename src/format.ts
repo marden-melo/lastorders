@@ -22,7 +22,7 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
   const paint = (style: Parameters<typeof styleText>[0], text: string) =>
     color ? styleText(style, text, { validateStream: false }) : text
   const width = Math.max(Math.min(columns, WIDTH), 40)
-  const { requests, findings, notes, signal, windowMs } = report
+  const { requests, findings, signal, windowMs } = report
   const { inProgress, reusedConnections, newConnections } = requests
 
   const rows: [label: string, text: string, state: 'good' | 'bad' | 'none'][] = [
@@ -52,8 +52,10 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
   const lost = all.reduce((sum, item) => sum + item.lost, 0)
   lines.push('')
   if (sent) {
-    const summary = lost ? `${lost} of ${sent} requests were lost.` : 'No request was lost.'
-    lines.push(paint(['bold', lost ? 'red' : 'green'], summary))
+    const summary = lost
+      ? `${lost} of ${sent} requests were lost.`
+      : `No request was lost${report.ok ? '' : ', but the server did not stop by itself'}.`
+    lines.push(paint(['bold', report.ok ? 'green' : 'red'], summary))
   } else {
     lines.push('No request was tested.')
   }
@@ -62,11 +64,9 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     lines.push(...wrap(detail, width - 2).map((line) => `  ${line}`))
     lines.push(...wrap(`Fix: ${fix}`, width - 2).map((line) => `  ${line}`))
   }
-  if (inProgress.notTested) {
-    notes.unshift(
-      'to test requests in progress, name a page of yours that takes 200 ms or more with --slow',
-    )
-  }
+  const howToTest =
+    'to test requests in progress, name a page of yours that takes 200 ms or more with --slow'
+  const notes = [...(inProgress.notTested ? [howToTest] : []), ...report.notes]
   if (notes.length) lines.push('')
   for (const note of notes) {
     lines.push(...wrap(`Note: ${note}`, width).map((line) => paint('dim', line)))
@@ -77,7 +77,7 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
 type Row = [text: string, state: 'good' | 'bad' | 'none']
 
 function describe(count: Count & { notTested: string | null }): Row {
-  if (count.notTested) return [`not tested, ${count.notTested}`, 'none']
+  if (count.notTested) return [`not tested: ${count.notTested}`, 'none']
   const { sent, answered, lost, how, firstLostAtMs } = count
   const text = `${answered} of ${sent} answered`
   if (!lost) return [text, 'good']

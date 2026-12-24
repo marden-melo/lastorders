@@ -69,6 +69,7 @@ export interface Observation {
 export async function observe(
   options: Options,
   onStart: (server: Server) => void,
+  onWait: (ms: number) => void,
 ): Promise<Observation> {
   const place = await resolveUrl(options.url)
   for (const target of place.targets ?? []) {
@@ -86,7 +87,7 @@ export async function observe(
     await server.started
     const { target, status } = await waitForServer(server, place, options.startTimeoutMs)
     server.ready = true
-    const seen = await stopWithTraffic(server, target, place.path, connections, options)
+    const seen = await stopWithTraffic(server, target, place.path, connections, options, onWait)
     return { ...seen, status }
   } finally {
     for (const connection of connections) connection.close()
@@ -100,6 +101,7 @@ async function stopWithTraffic(
   path: string,
   connections: Connection[],
   options: Options,
+  onWait: (ms: number) => void,
 ): Promise<Omit<Observation, 'status'>> {
   const { windowMs, graceMs } = options
   const signal = options.signal ?? (await stopSignalOf(server))
@@ -169,7 +171,13 @@ async function stopWithTraffic(
     timer.abort()
     return exit ?? undefined
   }
-  const exit = await waitForExit(signalledAt + graceMs - performance.now())
+  const timeLeft = () => signalledAt + graceMs - performance.now()
+  // Most servers end soon after the last request, and then there is nothing to tell.
+  let exit = await waitForExit(Math.min(timeLeft(), 3000))
+  if (!exit && timeLeft() > 0) {
+    onWait(timeLeft())
+    exit = await waitForExit(timeLeft())
+  }
   let atTheEnd: Observation['atTheEnd']
   if (!exit) {
     const listening = await isPortTaken(target)

@@ -123,7 +123,7 @@ function whyNotCaught({ path, takesMs }: Observation['slowPage']): string {
 
 const plural = (count: number) => (count === 1 ? '1 request' : `${count} requests`)
 export const shorten = (text: string) => {
-  const command = text.replace(/^\S*\//, '')
+  const command = text.replace(/^\S*\//, '').replace(/\s+/g, ' ')
   return command.length > 60 ? `${command.slice(0, 57)}...` : command
 }
 const nameOf = ({ command, pid }: ProcessName) => `${shorten(command)} (pid ${pid})`
@@ -134,8 +134,8 @@ const startDirectly = ({ command }: ProcessName) =>
 
 /** The whole advice, for a server that does nothing about the signal or too little. */
 const leaveInOrder = ({ signal, windowMs }: Observation) =>
-  `handle ${signal}: ${windowMs ? 'keep answering for a few seconds, then ' : ''}stop accepting ` +
-  'connections, wait for the open requests and exit.'
+  `handle ${signal}. ${windowMs ? 'Keep answering for a few seconds, then stop' : 'Stop'} ` +
+  'accepting connections, wait for the open requests and exit.'
 
 function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: Count): Finding[] {
   const { signal, exit, root, server, container } = seen
@@ -282,7 +282,7 @@ function takeNotes(
   if (status >= 400) {
     return [`${url} answers ${status}. Use --url to test with a real page, such as --url /products`]
   }
-  if (container) return []
+  if (container || findings.some(({ id }) => id === 'server-left-running')) return []
   if (server) {
     return [
       'the server was started through another program. In a container the shell can be a ' +
