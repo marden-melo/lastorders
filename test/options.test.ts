@@ -10,10 +10,15 @@ describe('the command line', () => {
     [['--slow', '/report'], /Say how to start the server/],
     [['--slow', 'report', '--', 'node'], /--slow needs a path/],
     [['--window', 'soon', '--', 'node'], /--window needs a number of seconds/],
-    [['--window', '9', '--grace', '9', '--', 'node'], /shorter than --grace/],
+    [
+      ['--window', '9', '--grace', '9', '--', 'node'],
+      /--window \(9\) has to be shorter than --grace \(9\)/,
+    ],
+    [['--window', '--', 'node'], /--window needs a value/],
+    [['--json=yes', '--', 'node'], /--json takes no value/],
     [['--signal', 'STOP IT', '--', 'node'], /There is no signal STOP IT/],
     [['--url', 'https://localhost', '--', 'node'], /only speaks http/],
-    [['--windows', '--', 'node'], /Unknown option '--windows'/],
+    [['--windows', '--', 'node'], /There is no --windows/],
   ] as const) {
     test(args.join(' '), async () => {
       const { code, stderr } = await lastorders([...args])

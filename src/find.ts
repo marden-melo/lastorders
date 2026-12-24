@@ -97,6 +97,7 @@ export async function waitForServer(
       }
     }
     if (answers[0]) return answers[0].target
+    if (place && !seen.answer) await openTargets(server, seen.ports)
     await Promise.race([sleep(EVERY_MS), server.exited])
   }
   if (server.exit) throw endedEarly(server)
@@ -137,7 +138,8 @@ function neverAnswered(
   if (answer) return `The server was not ready ${time}. ${answer} Choose another page with --url.`
   if (place) {
     const [{ host } = { host: '' }] = place.targets
-    return `Nothing answered at http://${host}${place.path} ${time}.`
+    const open = ports.length ? ` The command opened port ${ports.join(', ')}.` : ''
+    return `Nothing answered at http://${host}${place.path} ${time}.${open}`
   }
   if (ports.length) return `Port ${ports.join(', ')} opened, but gave no HTTP answer ${time}.`
   if (server.container) {

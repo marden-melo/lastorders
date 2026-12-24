@@ -36,8 +36,8 @@ export class Server {
     this.started = once(child, 'spawn').then(
       () => undefined,
       ({ code }: NodeJS.ErrnoException) => {
-        const reason = code === 'ENOENT' ? 'There is no such command' : `It did not start (${code})`
-        throw new NotTested(`${reason}: ${program}`)
+        if (code !== 'ENOENT') throw new NotTested(`${program} did not start: ${code}`)
+        throw new NotTested(`There is no command "${program}".${hintFor(program)}`)
       },
     )
     this.pid = child.pid ?? 0
@@ -62,7 +62,7 @@ export class Server {
 
   /** The last lines it printed. */
   get output(): string {
-    return this.#output.trimEnd().split('\n').slice(-12).join('\n')
+    return this.#output.trimEnd().split('\n').slice(-25).join('\n')
   }
 
   send(signal: NodeJS.Signals): void {
@@ -102,6 +102,11 @@ export class Server {
   #killGroup(): void {
     kill(-this.pid)
   }
+}
+
+function hintFor(program: string): string {
+  if (/^\w+=/.test(program)) return ' Set variables before lastorders, not after the --.'
+  return program.includes(' ') ? ' Write it without quotes around it.' : ''
 }
 
 function kill(pid: number): void {

@@ -71,7 +71,13 @@ function readOptions(own: string[], command: string[]): Options {
       },
     }).values
   } catch (error) {
-    throw new UsageError(`${(error as Error).message.split('. ')[0]}. See lastorders --help.`)
+    const { code, message } = error as NodeJS.ErrnoException
+    const name = /'(--?[\w-]+)/.exec(message)?.[1] ?? 'option'
+    const problem =
+      code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
+        ? `There is no ${name}`
+        : `${name} ${NEEDS_VALUE.includes(name.slice(2)) ? 'needs a value' : 'takes no value'}`
+    throw new UsageError(`${problem}. See lastorders --help.`)
   }
   const milliseconds = (name: 'window' | 'grace' | 'start-timeout', standard: number) => {
     const text = values[name]
@@ -104,7 +110,8 @@ function readOptions(own: string[], command: string[]): Options {
     logs: values.logs ?? false,
   }
   if (options.windowMs >= options.graceMs) {
-    throw new UsageError('--window has to be shorter than --grace.')
+    const [window, grace] = [options.windowMs / 1000, options.graceMs / 1000]
+    throw new UsageError(`--window (${window}) has to be shorter than --grace (${grace}).`)
   }
   return options
 }

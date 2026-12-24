@@ -217,7 +217,7 @@ async function measure(
     const { outcome, status, startedAt, endedAt } = await getOnce(target, path, startTimeoutMs)
     takes = endedAt - startedAt
     if (slow !== undefined && status !== undefined && status >= 400) {
-      throw new NotTested(`The page in --slow, ${path}, answered ${status}.`, server.output)
+      throw new NotTested(`The page in --slow, ${path}, answered ${status}. Use one that works.`)
     }
     if (outcome !== 'answered') {
       const problem =

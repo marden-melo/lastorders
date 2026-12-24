@@ -19,7 +19,17 @@ describe('what cannot be tested', together, () => {
     assert.equal(stdout, '')
   }
 
-  test('a command that does not exist', () => refused(['--', 'no-such-command'], /no such command/))
+  test('a command that does not exist', () =>
+    refused(['--', 'no-such-command'], /There is no command "no-such-command"\.\n$/))
+  test('a command written in a way that does not work', async () => {
+    await refused(['--', 'node server.js'], /without quotes/)
+    await refused(['--', 'PORT=3000', 'node', 'server.js'], /Set variables before lastorders/)
+  })
+  test('a URL with the wrong port', () =>
+    refused(
+      ['--start-timeout', '3', '--url', 'http://localhost:1', ...server('close')],
+      /Nothing answered at http:\/\/localhost:1\/ within 3 s\. The command opened port \d+/,
+    ))
   test('a server that crashes shows what it printed', () =>
     refused(server('crash'), /exit code 4 before the server answered[^]*no database here/))
   test('a server that crashes on the first request', () =>
