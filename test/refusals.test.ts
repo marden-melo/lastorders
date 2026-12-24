@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { describe, test } from 'node:test'
-import { lastorders, server, together, windows } from './helpers.ts'
+import { lastorders, server, serverFile, together, windows } from './helpers.ts'
 
 test('says on Windows that there is nothing to test there', { skip: !windows }, async () => {
   const { code, stderr } = await lastorders(server('close'))
@@ -25,6 +25,8 @@ describe('what cannot be tested', together, () => {
     await refused(['--', 'node server.js'], /without quotes/)
     await refused(['--', 'PORT=3000', 'node', 'server.js'], /Set variables before lastorders/)
   })
+  test('a file that is not a program', () =>
+    refused(['--', serverFile], /server\.ts is not a file that can be run/))
   test('a URL with the wrong port', () =>
     refused(
       ['--start-timeout', '6', '--url', 'http://localhost:1', ...server('close')],

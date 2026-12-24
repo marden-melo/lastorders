@@ -34,12 +34,11 @@ export class Server {
     this.container = Container.from(command)
     const [program = '', ...args] = this.container?.command ?? command
     // In a group of its own, a Ctrl+C in this terminal does not reach it.
-    const child = spawn(program, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = start(program, args)
     this.started = once(child, 'spawn').then(
       () => undefined,
-      ({ code }: NodeJS.ErrnoException) => {
-        if (code !== 'ENOENT') throw new NotTested(`${program} did not start: ${code}`)
-        throw new NotTested(`There is no command "${program}".${hintFor(program)}`)
+      (error) => {
+        throw didNotStart(program, error)
       },
     )
     this.pid = child.pid ?? 0
@@ -110,9 +109,31 @@ export class Server {
   }
 }
 
-function hintFor(program: string): string {
-  if (/^\w+=/.test(program)) return ' Set variables before lastorders, not after the --.'
-  return program.includes(' ') ? ' Write it without quotes around it.' : ''
+function start(program: string, args: string[]) {
+  try {
+    return spawn(program, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (error) {
+    // Node.js reports some problems at once and others later, with an event.
+    throw didNotStart(program, error as NodeJS.ErrnoException)
+  }
+}
+
+function didNotStart(program: string, { code }: NodeJS.ErrnoException): NotTested {
+  if (code === 'EACCES') return new NotTested(`${program} is not a file that can be run.`)
+  if (code === 'ENOEXEC') {
+    return new NotTested(
+      `This computer can't run ${program}. It may be made for another system, or be a script ` +
+        'with no #! in its first line.',
+    )
+  }
+  if (code !== 'ENOENT') return new NotTested(`${program} did not start: ${code}`)
+  if (/^\w+=/.test(program)) {
+    return new NotTested(
+      `There is no command "${program}". Set variables before lastorders, not after the --.`,
+    )
+  }
+  const hint = program.includes(' ') ? ' Write it without quotes around it.' : ''
+  return new NotTested(`There is no command "${program}".${hint}`)
 }
 
 function kill(pid: number): void {
