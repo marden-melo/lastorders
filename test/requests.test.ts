@@ -62,6 +62,7 @@ describe('what happens to the requests', together, () => {
     assert.deepEqual(ids(seen), ['new-requests-lost'])
     assert.ok(seen.requests.newConnections.answered > 0)
     assert.match(seen.findings[0]!.title, /^The server ended after/)
+    assert.match(seen.findings[0]!.fix, /^keep answering for longer/)
   })
 
   test('an answer of 503 while leaving is a lost request', async () => {

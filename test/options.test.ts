@@ -33,6 +33,17 @@ describe('the command line', () => {
     assert.equal(seen.code, 0)
   })
 
+  test(
+    'finds the port for a path, and says if the page is not real',
+    { skip: windows },
+    async () => {
+      const seen = await report([...WINDOW, '--url', '/missing', '--', ...server(...DRAIN)])
+      assert.match(seen.url, /^http:\/\/localhost:\d+\/missing$/)
+      assert.equal(seen.status, 404)
+      assert.match(seen.notes.join(), /answers 404/)
+    },
+  )
+
   test('--help and --version', async () => {
     assert.match((await lastorders(['--help'])).stdout, /lastorders -- node server\.js/)
     assert.match((await lastorders(['--version'])).stdout, /^\d+\.\d+\.\d+\n$/)

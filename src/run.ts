@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readSignal } from './container.ts'
 import { NotTested } from './errors.ts'
 import { isPortTaken, resolveUrl, waitForServer } from './find.ts'
+import type { Where } from './find.ts'
 import { isRunning } from './processes.ts'
 import type { ProcessName } from './processes.ts'
 import { Server } from './server.ts'
@@ -17,7 +18,7 @@ export const SLOW_ENOUGH_MS = 200
 
 export interface Options {
   command: string[]
-  url: URL | undefined
+  url: Where
   slow: string | undefined
   signal: NodeJS.Signals | undefined
   windowMs: number
@@ -30,6 +31,8 @@ export interface Options {
 export interface Observation {
   command: string
   url: string
+  /** Of the answers at that URL. */
+  status: number
   signal: NodeJS.Signals
   windowMs: number
   graceMs: number
@@ -67,8 +70,8 @@ export async function observe(
   options: Options,
   onStart: (server: Server) => void,
 ): Promise<Observation> {
-  const place = options.url && (await resolveUrl(options.url))
-  for (const target of place?.targets ?? []) {
+  const place = await resolveUrl(options.url)
+  for (const target of place.targets ?? []) {
     if (await isPortTaken(target)) {
       throw new NotTested(
         `Something else is already using port ${target.port}. Stop it first, or the requests ` +
@@ -81,8 +84,9 @@ export async function observe(
   const connections = Array.from({ length: CONNECTIONS }, () => new Connection())
   try {
     await server.started
-    const target = await waitForServer(server, place, options.startTimeoutMs)
-    return await stopWithTraffic(server, target, place?.path ?? '/', connections, options)
+    const { target, status } = await waitForServer(server, place, options.startTimeoutMs)
+    const seen = await stopWithTraffic(server, target, place.path, connections, options)
+    return { ...seen, status }
   } finally {
     for (const connection of connections) connection.close()
     await server.stop()
@@ -95,11 +99,17 @@ async function stopWithTraffic(
   path: string,
   connections: Connection[],
   options: Options,
-): Promise<Observation> {
+): Promise<Omit<Observation, 'status'>> {
   const { windowMs, graceMs } = options
   const signal = options.signal ?? (await stopSignalOf(server))
   const slowPath = options.slow ?? path
   const takesMs = await measure(server, target, slowPath, options)
+  if (options.slow !== undefined && takesMs < SLOW_ENOUGH_MS) {
+    throw new NotTested(
+      `${slowPath} answers in ${Math.ceil(takesMs)} ms, and --slow needs a page that takes at ` +
+        `least ${SLOW_ENOUGH_MS} ms. Choose another one, or leave --slow out.`,
+    )
+  }
 
   await server.findMain(target.port)
   const { main } = server
@@ -179,6 +189,13 @@ async function stopWithTraffic(
     endedAt: result.endedAt - signalledAt,
   })
   const collect = async (requests: Promise<Result>[]) => (await Promise.all(requests)).map(relative)
+  const inProgress = (await collect(watchedHalfway)).filter(({ endedAt }) => endedAt >= 0)
+  if (options.slow !== undefined && !inProgress.length) {
+    throw new NotTested(
+      `${slowPath} took ${Math.ceil(takesMs)} ms at first, but the next answers came before the ` +
+        'signal. Choose a page that always takes about the same time.',
+    )
+  }
   const command = options.command.join(' ')
   const root = inside?.first ?? { pid: server.pid, command }
   const serving = inside?.main ?? main
@@ -189,7 +206,7 @@ async function stopWithTraffic(
     windowMs,
     graceMs,
     container: server.container !== undefined,
-    inProgress: (await collect(watchedHalfway)).filter(({ endedAt }) => endedAt >= 0),
+    inProgress,
     slowPage: { path: slowPath, takesMs },
     reused: await collect(reused),
     connections: { open: pool.length, closedByServer },

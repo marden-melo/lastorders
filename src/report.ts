@@ -34,6 +34,8 @@ export interface Report {
   ok: boolean
   command: string
   url: string
+  /** Of the answers at that URL before the signal. */
+  status: number
   signal: string
   windowMs: number
   graceMs: number
@@ -84,6 +86,7 @@ export function makeReport(seen: Observation): Report {
     ok: true,
     command: seen.command,
     url: seen.url,
+    status: seen.status,
     signal: seen.signal,
     windowMs,
     graceMs: seen.graceMs,
@@ -198,8 +201,10 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
         'A load balancer goes on sending requests for a moment, until it learns that this server ' +
         'is leaving.',
       fix:
-        'after the signal, keep answering for a few seconds, and only then stop accepting ' +
-        'connections. If your platform stops the traffic first, test with --window 0.',
+        (fresh.answered && !fresh.how.error
+          ? `keep answering for longer. It did for ${seconds(fresh.firstLostAtMs!)}, and requests arrived for ${seconds(seen.windowMs)}.`
+          : 'after the signal, keep answering for a few seconds, and only then stop accepting connections.') +
+        ' If your platform stops the traffic first, test with --window 0.',
     })
   } else if (reused.lost) {
     findings.push({
@@ -263,7 +268,10 @@ function stuck(seen: Observation): Finding {
   )
 }
 
-function takeNotes({ container, server, exit, signal }: Observation): string[] {
+function takeNotes({ container, server, exit, signal, url, status }: Observation): string[] {
+  if (status >= 400) {
+    return [`${url} answers ${status}. Use --url to test with a real page, such as --url /products`]
+  }
   if (container) return []
   if (server) {
     return [

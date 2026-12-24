@@ -63,8 +63,9 @@ test('reads signals in the ways people and images write them', () => {
 test('reads URLs in the ways people write them', () => {
   const expected = 'http://localhost:3000/'
   for (const text of [expected, 'http://localhost:3000', 'localhost:3000', ':3000', '3000']) {
-    assert.equal(readUrl(text).href, expected)
+    assert.equal(String(readUrl(text)), expected)
   }
+  assert.equal(readUrl('/products'), '/products')
 })
 
 test('asks Docker for the id of the container, and touches no other command', () => {

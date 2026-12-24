@@ -18,8 +18,9 @@ const HELP = `
     lastorders [options] -- <command>
 
   Options
-    --slow <path>       a page that takes a while, to test requests in progress
-    --url <url>         where the server answers. Without it, the port is found and / is used
+    --slow <path>       a page of yours that takes 200 ms or more, to test requests in progress
+    --url <url>         the page to use, such as /products or http://localhost:4000/products.
+                        Without it, the port is found and the page is /
     --window <s>        how long requests keep arriving after the signal (3)
     --grace <s>         how long the server has to stop before it is killed (30)
     --signal <name>     what to send (SIGTERM, or the one that a Docker image asks for)
@@ -31,7 +32,7 @@ const HELP = `
 
   Examples
     lastorders -- node server.js
-    lastorders --slow /report -- npm start
+    lastorders --url /products --slow /report -- npm start
     lastorders --grace 10 -- docker run --rm -p 3000 my-image
 
   Exit code
@@ -101,7 +102,7 @@ function readOptions(own: string[], command: string[]): Options {
   }
   const options: Options = {
     command,
-    url: values.url === undefined ? undefined : readUrl(values.url),
+    url: readUrl(values.url ?? '/'),
     slow: values.slow,
     signal,
     windowMs: milliseconds('window', 3),

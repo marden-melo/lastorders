@@ -63,7 +63,9 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     lines.push(...wrap(`Fix: ${fix}`, width - 2).map((line) => `  ${line}`))
   }
   if (inProgress.notTested) {
-    notes.unshift('to test requests in progress, add a page that takes a while: --slow /report')
+    notes.unshift(
+      'to test requests in progress, name a page of yours that takes 200 ms or more with --slow',
+    )
   }
   if (notes.length) lines.push('')
   for (const note of notes) {
@@ -88,7 +90,7 @@ function describe(count: Count & { notTested: string | null }): Row {
 
 function describeReused(count: Report['requests']['reusedConnections']): Row {
   if (count.sent || count.notTested) return describe(count)
-  return ['the server closed them before another request was sent', 'good']
+  return ['closed by the server first, so no request was lost on them', 'good']
 }
 
 function describeProcess({

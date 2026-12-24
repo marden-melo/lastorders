@@ -8,12 +8,16 @@ import type { AddressInfo, Socket } from 'node:net'
 const [mode = '', value = '0'] = process.argv.slice(2)
 const ms = Number(value)
 let leaving = false
+let visits = 0
 const old = new Set<Socket>()
 
 const server = http.createServer((request, response) => {
   const { pathname, searchParams } = new URL(request.url!, 'http://localhost')
   if (pathname === '/slow') {
     return void setTimeout(() => response.end('slow'), Number(searchParams.get('ms') ?? 600))
+  }
+  if (pathname === '/slow-at-first') {
+    return void setTimeout(() => response.end('ok'), visits++ < 2 ? 1000 : 0)
   }
   if (pathname === '/missing') return void response.writeHead(404).end()
   if (mode === 'broken') return void response.writeHead(500).end()

@@ -10,13 +10,17 @@ import type { Target } from './traffic.ts'
 
 const EVERY_MS = 100
 
-/** Where to send the requests. */
+/** Where to send the requests. With no targets, the port has to be found. */
 export interface Place {
-  targets: Target[]
+  targets: Target[] | undefined
   path: string
 }
 
-export function readUrl(text: string): URL {
+/** What to write in --url: an address, or only a path. */
+export type Where = URL | string
+
+export function readUrl(text: string): Where {
+  if (text.startsWith('/')) return text
   const address = /^:?\d+$/.test(text) ? `localhost:${text.replace(':', '')}` : text
   const url = URL.parse(/^[a-z]+:\/\//i.test(address) ? address : `http://${address}`)
   if (!url)
@@ -28,7 +32,8 @@ export function readUrl(text: string): URL {
 }
 
 /** The server runs here, so a URL that leads to another computer can only be a mistake. */
-export async function resolveUrl(url: URL): Promise<Place> {
+export async function resolveUrl(url: Where): Promise<Place> {
+  if (typeof url === 'string') return { targets: undefined, path: url }
   const name = url.hostname.replace(/^\[|\]$/g, '')
   const found = await lookup(name, { all: true }).catch(() => {
     throw new NotTested(`The name ${name} in --url was not found.`)
@@ -59,10 +64,10 @@ export async function isPortTaken({ address, port }: Target): Promise<boolean> {
 /** Waits for the server to answer, and finds its port if no URL was given. */
 export async function waitForServer(
   server: Server,
-  place: Place | undefined,
+  place: Place,
   timeout: number,
-): Promise<Target> {
-  const path = place?.path ?? '/'
+): Promise<{ target: Target; status: number }> {
+  const { path } = place
   const deadline = performance.now() + timeout
   const seen = { ports: [] as number[], answer: '' }
 
@@ -82,8 +87,8 @@ export async function waitForServer(
 
   while (performance.now() < deadline) {
     if (server.exit) throw endedEarly(server)
-    let answers = await ask(place?.targets ?? (await openTargets(server, seen.ports)))
-    if (answers.length && !place) {
+    let answers = await ask(place.targets ?? (await openTargets(server, seen.ports)))
+    if (answers.length && !place.targets) {
       // Another port, such as one for metrics, can open right after the first.
       await sleep(3 * EVERY_MS)
       answers = await ask(await openTargets(server, seen.ports))
@@ -96,8 +101,9 @@ export async function waitForServer(
         throw new NotTested(`The server answers on more than one port. Choose one: ${list}`)
       }
     }
-    if (answers[0]) return answers[0].target
-    if (place && !seen.answer) await openTargets(server, seen.ports)
+    const [answer] = answers
+    if (answer) return { target: answer.target, status: answer.status! }
+    if (place.targets && !seen.answer) await openTargets(server, seen.ports)
     await Promise.race([sleep(EVERY_MS), server.exited])
   }
   if (server.exit) throw endedEarly(server)
@@ -124,22 +130,26 @@ async function openTargets(server: Server, seenPorts: number[]): Promise<Target[
 function endedEarly(server: Server): NotTested {
   const { code, signal } = server.exit!
   const how = signal ? `by ${signal}` : `with exit code ${code}`
-  const hint = server.leftRunning || code === 0 ? ' It has to stay in the foreground.' : ''
+  const hint = server.leftRunning
+    ? ' The server went on in the background, and it has to stay in front.'
+    : code === 0
+      ? ' Did it go to the background, or is its port already in use?'
+      : ''
   return new NotTested(`The command ended ${how} before the server answered.${hint}`, server.output)
 }
 
 function neverAnswered(
   server: Server,
-  place: Place | undefined,
+  { targets, path }: Place,
   { ports, answer }: { ports: number[]; answer: string },
   timeout: number,
 ): string {
   const time = `within ${timeout / 1000} s`
   if (answer) return `The server was not ready ${time}. ${answer} Choose another page with --url.`
-  if (place) {
-    const [{ host } = { host: '' }] = place.targets
+  if (targets?.[0]) {
+    const [{ host }] = targets as [Target]
     const open = ports.length ? ` The command opened port ${ports.join(', ')}.` : ''
-    return `Nothing answered at http://${host}${place.path} ${time}.${open}`
+    return `Nothing answered at http://${host}${path} ${time}.${open}`
   }
   if (ports.length) return `Port ${ports.join(', ')} opened, but gave no HTTP answer ${time}.`
   if (server.container) {

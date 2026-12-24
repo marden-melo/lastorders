@@ -46,6 +46,12 @@ describe('what cannot be tested', together, () => {
     refused(server('two-ports'), /Choose one: --url http:\/\/localhost:\d+ or/))
   test('a slow page that does not exist', () =>
     refused(['--slow', '/missing', ...server('close')], /\/missing, answered 404/))
+  test('a slow page that is fast', () =>
+    refused(['--slow', '/', ...server('close')], /--slow needs a page that takes at least 200 ms/))
+  test('a slow page that is only slow at first', () =>
+    refused(['--slow', '/slow-at-first', ...server('close')], /came before the signal/))
+  test('a server that ends with no error', () =>
+    refused(['--', process.execPath, '-e', '0'], /or is its port already in use\?/))
   test('another computer', () =>
     refused(['--url', 'http://192.0.2.1', ...server('close')], /is not this computer/))
 
