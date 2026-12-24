@@ -19,18 +19,19 @@ Este é um app Express que faz o que [o guia dele](https://expressjs.com/en/adva
 $ npx lastorders --slow /report -- node server.js
 
 lastorders  node server.js
-SIGTERM to http://localhost:3000/, with requests for 3 s more
+SIGTERM to http://localhost:3000/, assuming requests keep arriving for 3 s
 
 In progress       5 of 5 answered
 Open connections  closed by the server first, so no request was lost on them
-New connections   0 of 30 answered. refused, first at 54 ms
-Process           ended after 406 ms with exit code 0
+New connections   0 of 30 answered. refused, first at 52 ms
+Process           ended after 402 ms with exit code 0
 
 30 of 35 requests were lost.
 
 The server stopped accepting connections before it ended.
-  A load balancer goes on sending requests for a moment, until it learns that
-  this server is leaving.
+  This matters if your load balancer goes on sending requests for a moment,
+  until it learns that this server is leaving. The 3 s of this test are a guess.
+  Set yours with --window.
   Fix: after the signal, keep answering for a few seconds, and only then stop
   accepting connections. If your platform stops the traffic first, test with
   --window 0.
@@ -59,7 +60,7 @@ Os 5 segundos existem para durar mais que os 3 do teste. Em produção, espere p
 
 ## Por que ainda chegam requisições depois do sinal
 
-No Kubernetes, o sinal e a saída do balanceador de carga [começam ao mesmo tempo](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). Um não espera o outro, então algumas requisições ainda são enviadas a um servidor que já recebeu o sinal. `--window` é por quanto tempo isso dura aqui.
+No Kubernetes, o sinal e a saída do balanceador de carga [começam ao mesmo tempo](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). Um não espera o outro, então algumas requisições ainda são enviadas a um servidor que já recebeu o sinal. `--window` é por quanto tempo isso dura aqui, e os 3 segundos são um palpite: uma conexão recusada só é uma perda se o seu balanceador ainda mandar uma.
 
 Algumas configurações param o tráfego antes, por exemplo com um `preStop` que dorme alguns segundos. Nesse caso o seu servidor não precisa fazer isso, e `--window 0` testa só o resto.
 
@@ -72,7 +73,7 @@ Algumas configurações param o tráfego antes, por exemplo com um `preStop` que
 | `New connections`  | As requisições que chegam depois do sinal são respondidas?                                                                             |
 | `Process`          | O processo parou sozinho, quando e com qual código de saída? Ou foi preciso matá-lo?                                                   |
 
-Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not tested`. Se a página do `--slow` for mais rápida, o código de saída é 2, porque nada foi testado.
+Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not observed`. Se a página do `--slow` for mais rápida, o código de saída é 2, porque nada foi testado.
 
 Uma resposta com status 500 ou mais conta como perdida. Um 404 conta como respondida.
 
@@ -113,7 +114,7 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
 | 1               | Requisições foram perdidas, ou o servidor não parou sozinho |
 | 2               | Não foi possível testar. O motivo é impresso                |
 
-O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` aqui.
+O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow` aqui.
 
 ## Opções
 
@@ -150,7 +151,7 @@ O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` a
       "lost": 0,
       "how": {},
       "firstLostAtMs": null,
-      "notTested": null
+      "notObserved": null
     },
     "reusedConnections": {
       "sent": 0,
@@ -158,7 +159,7 @@ O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` a
       "lost": 0,
       "how": {},
       "firstLostAtMs": null,
-      "notTested": null,
+      "notObserved": null,
       "closedByServer": 5
     },
     "newConnections": {
@@ -168,12 +169,12 @@ O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` a
       "how": {
         "refused": 30
       },
-      "firstLostAtMs": 52,
-      "notTested": null
+      "firstLostAtMs": 51,
+      "notObserved": null
     }
   },
   "process": {
-    "pid": 73526,
+    "pid": 16161,
     "server": null,
     "serverLeftRunning": false,
     "stoppedByItself": true,
@@ -185,7 +186,7 @@ O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` a
     {
       "id": "new-requests-lost",
       "title": "The server stopped accepting connections before it ended.",
-      "detail": "A load balancer goes on sending requests for a moment, until it learns that this server is leaving.",
+      "detail": "This matters if your load balancer goes on sending requests for a moment, until it learns that this server is leaving. The 3 s of this test are a guess. Set yours with --window.",
       "fix": "after the signal, keep answering for a few seconds, and only then stop accepting connections. If your platform stops the traffic first, test with --window 0."
     }
   ],
@@ -206,7 +207,7 @@ O 0 não diz nada sobre uma linha que mostra `not tested`, então use `--slow` a
 
 - **Só HTTP/1.1, sem TLS.** Nada de HTTP/2, WebSocket ou gRPC, e nenhuma página que exija login: ele envia requisições GET simples, sem opção de cabeçalhos.
 - **O que o seu código faz além de responder**, como tarefas, filas e transações no banco.
-- **O seu balanceador de carga real.** 3 segundos é um palpite. Quanto o seu demora depende de como foi configurado.
+- **O seu balanceador de carga real.** 3 segundos é um palpite. Quanto o seu demora depende de como foi configurado. Alguns, [como o nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream), tentam outro servidor quando a conexão é recusada, e aí ninguém vê erro.
 - **Tráfego pesado.** São cerca de 20 requisições por segundo. Um servidor que para bem com 20 pode falhar com milhares.
 - **Plataformas que mandam o sinal a todos os processos de uma vez**, como o systemd. Aqui só o primeiro recebe, como em um container.
 - **Causas que ele não consegue ver.** Ele diz o que aconteceu e só aponta uma causa quando pôde conferir. Dentro de um container ele vê menos, e avisa.
@@ -233,9 +234,25 @@ Cada um com a sua forma usual de fechar. Esperar alguns segundos antes disso bas
 | nginx 1.31, imagem oficial           | Não testado  | Recusadas      |
 | Caddy 2.11, imagem oficial           | Não testado  | Recusadas      |
 
-## Outras ferramentas
+## shutdown-check, e quando preferi-lo
 
-O [shutdown-check](https://github.com/re-sohail/shutdown-check) também inicia o seu servidor e manda `SIGTERM`. Ele pede um arquivo de configuração e verifica coisas que o lastorders não verifica, como uma página de saúde que passa a falhar, um segundo sinal e relatórios JUnit. A outra diferença é o que vem depois do sinal: ele pode verificar se as requisições novas são recusadas, e o lastorders conta essas como perdidas.
+O [shutdown-check](https://github.com/re-sohail/shutdown-check) também inicia o seu servidor e manda `SIGTERM`. Use-o quando quiser uma verificação rigorosa de uma requisição demorada que você conhece:
+
+- Ele confirma que a requisição começou de verdade antes de mandar o sinal, e confere o status e o texto no fim. O lastorders só se guia pelo tempo que a página leva.
+- Ele verifica se a página de saúde passa a falhar, se as requisições novas são então rejeitadas e se um segundo sinal não atrapalha.
+- Ele gera relatórios JUnit e tem uma API para os seus próprios testes.
+
+Ele precisa de um arquivo de configuração e de uma página feita para isso. O lastorders não precisa de nenhum dos dois, e pergunta outra coisa: o que acontece com o tráfego que ainda está chegando. Por isso os dois podem discordar. O shutdown-check 1.0.1 aprovou estes servidores em 5 de 5 execuções, com 3 requisições demoradas em andamento. Depois, duas cópias de cada um rodaram atrás de um pequeno balanceador escrito para esta comparação, com cerca de 115 requisições em 3 segundos, e uma das cópias recebeu o sinal:
+
+| Servidor                            | Perdidas, se o balanceador percebe 1 s depois | Perdidas, se percebe na hora |
+| ----------------------------------- | --------------------------------------------- | ---------------------------- |
+| Express, `server.close()`           | 11 a 14                                       | 1                            |
+| Fastify, `app.close()`              | 13 a 14                                       | 1                            |
+| Express, responde 503 ao sair       | 15                                            | 3                            |
+| Gunicorn, com threads               | 11 a 28                                       | 0                            |
+| Express, espera 5 s antes de fechar | 0                                             | 0                            |
+
+Nenhum dos dois está errado. Rejeitar requisições novas é certo quando ninguém mais as envia. Dá para usar os dois.
 
 Para tratar o sinal em Node.js, veja [http-graceful-shutdown](https://www.npmjs.com/package/http-graceful-shutdown) ou [terminus](https://github.com/godaddy/terminus).
 

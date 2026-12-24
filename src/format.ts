@@ -35,7 +35,7 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
   const lines = [
     `${paint('bold', 'lastorders')}  ${shorten(report.command)}`,
     ...wrap(
-      `${signal} to ${report.url}, ${windowMs ? `with requests for ${windowMs / 1000} s more` : 'with no requests after it'}`,
+      `${signal} to ${report.url}, assuming ${windowMs ? `requests keep arriving for ${windowMs / 1000} s` : 'the traffic stops first'}`,
       width,
     ).map((line) => paint('dim', line)),
     '',
@@ -52,9 +52,12 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
   const lost = all.reduce((sum, item) => sum + item.lost, 0)
   lines.push('')
   if (sent) {
-    const summary = lost
-      ? `${lost} of ${sent} requests were lost.`
-      : `No request was lost${report.ok ? '' : ', but the server did not stop by itself'}.`
+    const but = !report.ok
+      ? ', but the server did not stop by itself'
+      : inProgress.notObserved
+        ? ', but there was none in progress to observe'
+        : ''
+    const summary = lost ? `${lost} of ${sent} requests were lost.` : `No request was lost${but}.`
     lines.push(paint(['bold', report.ok ? 'green' : 'red'], summary))
   } else {
     lines.push('No request was tested.')
@@ -65,8 +68,8 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     lines.push(...wrap(`Fix: ${fix}`, width - 2).map((line) => `  ${line}`))
   }
   const howToTest =
-    'to test requests in progress, name a page of yours that takes 200 ms or more with --slow'
-  const notes = [...(inProgress.notTested ? [howToTest] : []), ...report.notes]
+    'to observe requests in progress, name a page of yours that takes 200 ms or more with --slow'
+  const notes = [...(inProgress.notObserved ? [howToTest] : []), ...report.notes]
   if (notes.length) lines.push('')
   for (const note of notes) {
     lines.push(...wrap(`Note: ${note}`, width).map((line) => paint('dim', line)))
@@ -76,8 +79,8 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
 
 type Row = [text: string, state: 'good' | 'bad' | 'none']
 
-function describe(count: Count & { notTested: string | null }): Row {
-  if (count.notTested) return [`not tested: ${count.notTested}`, 'none']
+function describe(count: Count & { notObserved: string | null }): Row {
+  if (count.notObserved) return [`not observed: ${count.notObserved}`, 'none']
   const { sent, answered, lost, how, firstLostAtMs } = count
   const text = `${answered} of ${sent} answered`
   if (!lost) return [text, 'good']
@@ -89,7 +92,7 @@ function describe(count: Count & { notTested: string | null }): Row {
 }
 
 function describeReused(count: Report['requests']['reusedConnections']): Row {
-  if (count.sent || count.notTested) return describe(count)
+  if (count.sent || count.notObserved) return describe(count)
   return ['closed by the server first, so no request was lost on them', 'good']
 }
 

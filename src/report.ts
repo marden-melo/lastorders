@@ -40,10 +40,10 @@ export interface Report {
   windowMs: number
   graceMs: number
   requests: {
-    /** `notTested` says why there is nothing to count. */
-    inProgress: Count & { notTested: string | null }
-    reusedConnections: Count & { notTested: string | null; closedByServer: number }
-    newConnections: Count & { notTested: string | null }
+    /** `notObserved` says why there is nothing to count. */
+    inProgress: Count & { notObserved: string | null }
+    reusedConnections: Count & { notObserved: string | null; closedByServer: number }
+    newConnections: Count & { notObserved: string | null }
   }
   process: {
     pid: number
@@ -92,15 +92,15 @@ export function makeReport(seen: Observation): Report {
     windowMs,
     graceMs: seen.graceMs,
     requests: {
-      inProgress: { ...inProgress, notTested: inProgress.sent ? null : whyNotCaught(slowPage) },
+      inProgress: { ...inProgress, notObserved: inProgress.sent ? null : whyNotCaught(slowPage) },
       reusedConnections: {
         ...reused,
-        notTested:
+        notObserved:
           noWindow ??
           (connections.open ? null : 'the server closes the connection after each answer'),
         closedByServer: connections.closedByServer,
       },
-      newConnections: { ...fresh, notTested: noWindow },
+      newConnections: { ...fresh, notObserved: noWindow },
     },
     process: {
       pid: seen.root.pid,
@@ -172,11 +172,14 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
   const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
   if (!all.some(({ outcome }) => outcome === 'answered') && !seen.runningAfterFirstLoss) {
     const cut = inProgress.lost ? ` It left ${plural(inProgress.lost)} in progress unanswered.` : ''
+    const guess = fresh.lost
+      ? ` How long requests go on arriving depends on your load balancer. The ${seen.windowMs / 1000} s of this test are a guess. Set yours with --window.`
+      : ''
     return [
       {
         id: 'ended-at-once',
         title: `The server ended ${seconds(exit.at)} after ${signal}.`,
-        detail: `It answered nothing after the signal.${cut}`,
+        detail: `It answered nothing after the signal.${cut}${guess}`,
         fix: leaveInOrder(seen),
       },
     ]
@@ -205,8 +208,8 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
       id: 'new-requests-lost',
       title: whatHappenedToNew(seen, fresh),
       detail:
-        'A load balancer goes on sending requests for a moment, until it learns that this server ' +
-        'is leaving.',
+        'This matters if your load balancer goes on sending requests for a moment, until it ' +
+        `learns that this server is leaving. The ${seen.windowMs / 1000} s of this test are a guess. Set yours with --window.`,
       fix:
         (fresh.answered && !fresh.how.error
           ? `keep answering for longer. It did for ${seconds(fresh.firstLostAtMs!)}, and requests arrived for ${seconds(seen.windowMs)}.`

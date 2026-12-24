@@ -31,7 +31,7 @@ describe('what happens to the requests', together, () => {
     const seen = await report(['--window', '0', '--slow', '/slow', '--', ...server('close')])
     assert.equal(seen.code, 0)
     assert.equal(seen.requests.inProgress.answered, 5)
-    assert.match(seen.requests.newConnections.notTested!, /--window 0/)
+    assert.match(seen.requests.newConnections.notObserved!, /--window 0/)
   })
 
   test('a server with no handler loses everything', async () => {
@@ -97,7 +97,7 @@ describe('what happens to the requests', together, () => {
   test('a server without keep-alive has no connections to use again', async () => {
     const seen = await report([...WINDOW, '--', ...server('no-keep-alive', '1500')])
     assert.equal(seen.code, 0)
-    assert.match(seen.requests.reusedConnections.notTested!, /closes the connection/)
+    assert.match(seen.requests.reusedConnections.notObserved!, /closes the connection/)
   })
 
   test('uses the address that localhost leads to, if there are two', async () => {
@@ -109,6 +109,6 @@ describe('what happens to the requests', together, () => {
     const seen = await report([...WINDOW, '--', ...server(...DRAIN)])
     assert.equal(seen.code, 0)
     assert.equal(seen.requests.inProgress.sent, 0)
-    assert.match(seen.requests.inProgress.notTested!, /too fast/)
+    assert.match(seen.requests.inProgress.notObserved!, /too fast/)
   })
 })
