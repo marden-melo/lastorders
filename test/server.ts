@@ -42,6 +42,12 @@ const onSignal: Record<string, () => void> = {
   'exit-now': () => process.exit(0),
   drain: () => setTimeout(close, ms),
   'drain-then-cut': () => setTimeout(() => process.exit(0), ms),
+  // As NestJS, Puma and Uvicorn do.
+  'close-then-signal-again': () =>
+    server.close(() => {
+      process.removeAllListeners('SIGTERM')
+      process.kill(process.pid, 'SIGTERM')
+    }),
   'no-keep-alive': () => setTimeout(close, ms),
   'refuse-politely': () => setTimeout(close, ms),
   'cut-open-connections': () => setTimeout(close, ms),

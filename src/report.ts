@@ -81,9 +81,10 @@ export function makeReport(seen: Observation): Report {
   const reused = count(seen.reused)
   const fresh = count(seen.fresh)
   const noWindow = windowMs === 0 ? 'the traffic had already stopped (--window 0)' : null
-  const report: Report = {
+  const findings = findCauses(seen, inProgress, reused, fresh)
+  return {
     lastorders: version,
-    ok: true,
+    ok: findings.length === 0,
     command: seen.command,
     url: seen.url,
     status: seen.status,
@@ -110,11 +111,9 @@ export function makeReport(seen: Observation): Report {
       exitCode: exit?.code ?? null,
       exitSignal: exit?.signal ?? null,
     },
-    findings: findCauses(seen, inProgress, reused, fresh),
-    notes: takeNotes(seen),
+    findings,
+    notes: takeNotes(seen, findings),
   }
-  report.ok = report.findings.length === 0
-  return report
 }
 
 function whyNotCaught({ path, takesMs }: Observation['slowPage']): string {
@@ -189,7 +188,11 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
       title: `${plural(inProgress.lost)} in progress did not get an answer.`,
       detail:
         `The first one was lost ${seconds(inProgress.firstLostAtMs!)} after ${signal}, and the ` +
-        `process ended after ${seconds(exit.at)}.`,
+        `process ended after ${seconds(exit.at)}.` +
+        (inProgress.answered
+          ? ` The other ${inProgress.answered} were answered. If the server takes only a few at a ` +
+            'time, the lost ones were still waiting in line.'
+          : ''),
       fix: 'wait for the open requests before you exit. In Node.js, exit from the callback of server.close().',
     })
   }
@@ -268,7 +271,10 @@ function stuck(seen: Observation): Finding {
   )
 }
 
-function takeNotes({ container, server, exit, signal, url, status }: Observation): string[] {
+function takeNotes(
+  { container, server, exit, signal, url, status }: Observation,
+  findings: Finding[],
+): string[] {
   if (status >= 400) {
     return [`${url} answers ${status}. Use --url to test with a real page, such as --url /products`]
   }
@@ -279,10 +285,11 @@ function takeNotes({ container, server, exit, signal, url, status }: Observation
         'different one, and the signal can stop there. Test the image too, with docker run.',
     ]
   }
-  if (exit?.signal === signal) {
+  // Many servers handle the signal and then send it to themselves again, so this proves nothing.
+  if (exit?.signal === signal && findings.some(({ id }) => id === 'ended-at-once')) {
     return [
-      `${signal} itself ended the process. As the first process of a container it would ignore ` +
-        'the signal instead, and be killed at the end of the grace period.',
+      `if the server has no handler for ${signal}, it will not even stop as the first process of a ` +
+        'container. Linux ignores the signal there, and the server is killed when the time runs out.',
     ]
   }
   return []

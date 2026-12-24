@@ -65,6 +65,14 @@ describe('what happens to the requests', together, () => {
     assert.match(seen.findings[0]!.fix, /^keep answering for longer/)
   })
 
+  test('a server that ends with the same signal may have handled it', async () => {
+    const args = [...WINDOW, '--slow', '/slow', '--', ...server('close-then-signal-again')]
+    const seen = await report(args)
+    assert.equal(seen.process.exitSignal, 'SIGTERM')
+    assert.deepEqual(ids(seen), ['new-requests-lost'])
+    assert.deepEqual(seen.notes, [])
+  })
+
   test('an answer of 503 while leaving is a lost request', async () => {
     const seen = await report([...WINDOW, '--', ...server('refuse-politely', '1500')])
     assert.deepEqual(ids(seen), ['new-requests-lost'])
