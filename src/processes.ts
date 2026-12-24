@@ -6,13 +6,16 @@ import { promisify } from 'node:util'
 const execFileAsync = promisify(execFile)
 const linux = process.platform === 'linux'
 
-export interface Process {
+export interface ProcessName {
   pid: number
+  command: string
+}
+
+export interface Process extends ProcessName {
   parent: number
   group: number
   /** When it started. Tells a process from a later one with the same pid. */
   started: string
-  command: string
 }
 
 export interface Listener {
@@ -166,12 +169,4 @@ export function hasNoHandler(status: string, signal: NodeJS.Signals): boolean {
   const caught = /^SigCgt:\s*([0-9a-f]+)/m.exec(status)?.[1]
   if (caught === undefined) return false
   return ((BigInt(`0x${caught}`) >> BigInt(constants.signals[signal] - 1)) & 1n) === 0n
-}
-
-export function readStatus(pid: number): string {
-  try {
-    return linux ? readFileSync(`/proc/${pid}/status`, 'utf8') : ''
-  } catch {
-    return ''
-  }
 }

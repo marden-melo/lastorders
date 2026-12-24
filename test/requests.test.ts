@@ -40,13 +40,13 @@ describe('what happens to the requests', together, () => {
     assert.deepEqual(ids(seen), ['ended-at-once'])
     assert.equal(seen.requests.inProgress.lost, 5)
     assert.equal(seen.process.exitSignal, 'SIGTERM')
-    if (process.platform === 'linux') assert.match(seen.findings[0]!.detail, /Nothing in it/)
+    assert.match(seen.findings[0]!.detail, /left 5 requests in progress/)
   })
 
   test('a handler that exits at once cuts the requests in progress', async () => {
     const seen = await report([...WINDOW, '--slow', '/slow', '--', ...server('exit-now')])
-    assert.deepEqual(ids(seen), ['in-progress-cut', 'new-requests-lost'])
-    assert.match(seen.findings[1]!.title, /^The server ended after/)
+    assert.deepEqual(ids(seen), ['ended-at-once'])
+    assert.equal(seen.process.exitCode, 0)
   })
 
   test('an answer of 503 while leaving is a lost request', async () => {

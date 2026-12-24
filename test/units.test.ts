@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { Container, readSignal } from '../src/container.ts'
+import { Container, readInside, readSignal } from '../src/container.ts'
 import { readUrl } from '../src/find.ts'
 import { wrap } from '../src/format.ts'
 import { familyOf, hasNoHandler, parseProcNet } from '../src/processes.ts'
@@ -80,4 +80,35 @@ test('asks Docker for the id of the container, and touches no other command', ()
 test('wraps text without breaking words', () => {
   assert.deepEqual(wrap('one two three', 7), ['one two', 'three'])
   assert.deepEqual(wrap('/a/very/long/path', 5), ['/a/very/long/path'])
+})
+
+describe('the processes of a container', () => {
+  const inside = (first: string) => `  sl  local_address rem_address   st
+   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  0  0 555 1
+process 1 ${first} 
+PPid:\t0
+lrwx------ 1 root root 64 Jan 1 00:00 0 -> /dev/null
+process 7 node app.js 
+PPid:\t1
+lrwx------ 1 root root 64 Jan 1 00:00 18 -> socket:[555]
+process 8 node app.js worker 
+PPid:\t7
+lrwx------ 1 root root 64 Jan 1 00:00 18 -> socket:[555]
+process 30 sh -c for p in 
+PPid:\t0
+`
+
+  test('finds which one has the port', () => {
+    assert.deepEqual(readInside(inside('npm start'), 3000), {
+      first: { pid: 1, command: 'npm start' },
+      main: { pid: 7, command: 'node app.js' },
+    })
+    assert.equal(readInside(inside('npm start'), 4000), undefined)
+    assert.equal(readInside('', 3000), undefined)
+  })
+
+  test('looks past an init, which passes the signal on', () => {
+    const { first, main } = readInside(inside('/sbin/docker-init -- node app.js'), 3000)!
+    assert.deepEqual(first, main)
+  })
 })

@@ -1,5 +1,6 @@
+import type { ProcessName } from './processes.ts'
 import { SLOW_ENOUGH_MS } from './run.ts'
-import type { Observation, ProcessName } from './run.ts'
+import type { Observation } from './run.ts'
 import type { Outcome, Result } from './traffic.ts'
 import { version } from './version.ts'
 
@@ -16,6 +17,7 @@ export interface Count {
 export interface Finding {
   id:
     | 'server-left-running'
+    | 'signal-sent-to-another-process'
     | 'killed-at-grace-period'
     | 'ended-at-once'
     | 'in-progress-cut'
@@ -117,21 +119,26 @@ function whyNotCaught({ path, takesMs }: Observation['slowPage']): string {
   return `${path} answers in ${Math.ceil(takesMs)} ms, too fast to be caught halfway`
 }
 
-const requests = (count: number) => (count === 1 ? '1 request' : `${count} requests`)
+const plural = (count: number) => (count === 1 ? '1 request' : `${count} requests`)
+export const shorten = (text: string) => {
+  const command = text.replace(/^\S*\//, '')
+  return command.length > 60 ? `${command.slice(0, 57)}...` : command
+}
 const nameOf = ({ command, pid }: ProcessName) => `${shorten(command)} (pid ${pid})`
-export const shorten = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}...` : text)
 
-const HANDLE_IT =
-  'handle SIGTERM: keep answering for a few seconds, then stop accepting connections, wait for ' +
-  'the open requests and exit.'
+const startDirectly = ({ command }: ProcessName) =>
+  `start the server directly: ${shorten(command)}. In a shell or npm script, exec before that ` +
+  'command can be enough.'
+
+/** The whole advice, for a server that does nothing about the signal or too little. */
+const leaveInOrder = ({ signal, windowMs }: Observation) =>
+  `handle ${signal}: ${windowMs ? 'keep answering for a few seconds, then ' : ''}stop accepting ` +
+  'connections, wait for the open requests and exit.'
 
 function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: Count): Finding[] {
-  const { signal, exit, root, server, noHandler } = seen
-  const findings: Finding[] = []
-  const handleIt = HANDLE_IT.replace('SIGTERM', signal)
-  const lost = inProgress.lost + reused.lost + fresh.lost
-
-  if (seen.serverLeftRunning && server && exit) {
+  const { signal, exit, root, server, container } = seen
+  if (!exit) return [stuck(seen)]
+  if (seen.serverLeftRunning && server) {
     return [
       {
         id: 'server-left-running',
@@ -140,27 +147,46 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
           `The signal went to ${nameOf(root)}, which ended after ${seconds(exit.at)}. ` +
           `The server, ${nameOf(server)}, was still running. In a container, everything left is ` +
           'killed at that moment, so lastorders did the same.',
-        fix: `start the server directly, or write exec before it in the script: exec ${shorten(server.command)}`,
+        fix: startDirectly(server),
       },
     ]
   }
-  if (!exit) return [stuck(seen, handleIt)]
-  if (exit.signal === signal && lost) {
-    const proof = noHandler ? ' Nothing in it handles that signal.' : ''
+  const lost = inProgress.lost + reused.lost + fresh.lost
+  if (!lost) return []
+  if (container && server) {
+    return [
+      {
+        id: 'signal-sent-to-another-process',
+        title: `${signal} went to ${nameOf(root)}, not to the server.`,
+        detail:
+          `The server is ${nameOf(server)}. From outside there is no way to see if the signal ` +
+          `reached it. The container ended after ${seconds(exit.at)}, and that kills whatever ` +
+          'is still running in it.',
+        fix: startDirectly(server),
+      },
+    ]
+  }
+
+  const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
+  if (!all.some(({ outcome }) => outcome === 'answered') && !seen.runningAfterFirstLoss) {
+    const cut = inProgress.lost ? ` It left ${plural(inProgress.lost)} in progress unanswered.` : ''
     return [
       {
         id: 'ended-at-once',
-        title: `${signal} ended the server after ${seconds(exit.at)}.`,
-        detail: `It took ${requests(inProgress.lost)} in progress with it, and nobody was there for the ones that arrived later.${proof}`,
-        fix: handleIt,
+        title: `The server ended ${seconds(exit.at)} after ${signal}.`,
+        detail: `It answered nothing after the signal.${cut}`,
+        fix: leaveInOrder(seen),
       },
     ]
   }
+  const findings: Finding[] = []
   if (inProgress.lost) {
     findings.push({
       id: 'in-progress-cut',
-      title: `${requests(inProgress.lost)} in progress did not get an answer.`,
-      detail: `The first one was lost ${seconds(inProgress.firstLostAtMs!)} after ${signal}, and the process ended after ${seconds(exit.at)}.`,
+      title: `${plural(inProgress.lost)} in progress did not get an answer.`,
+      detail:
+        `The first one was lost ${seconds(inProgress.firstLostAtMs!)} after ${signal}, and the ` +
+        `process ended after ${seconds(exit.at)}.`,
       fix: 'wait for the open requests before you exit. In Node.js, exit from the callback of server.close().',
     })
   }
@@ -178,8 +204,8 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
   } else if (reused.lost) {
     findings.push({
       id: 'reused-connections-cut',
-      title: `${requests(reused.lost)} on open connections did not get an answer.`,
-      detail: `The server kept the connection open after ${signal}, and closed it when a request arrived.`,
+      title: `${plural(reused.lost)} on open connections did not get an answer.`,
+      detail: `The server had kept these connections open after ${signal}, and closed them when a request arrived.`,
       fix: 'answer these requests with the header "Connection: close" while the server is leaving.',
     })
   }
@@ -192,24 +218,25 @@ function whatHappenedToNew(
 ): string {
   const when = `${seconds(firstLostAtMs!)} after ${signal}`
   if (how.error) return `The server answered with an error from ${when}.`
-  if (runningAfterFirstLoss) {
-    return `The server stopped accepting connections before it ended.`
-  }
+  if (runningAfterFirstLoss) return 'The server stopped accepting connections before it ended.'
   if (runningAfterFirstLoss === false) {
     return `The server ended after ${seconds(exit!.at)}, and requests were still arriving.`
   }
   return `New requests were lost from ${when}.`
 }
 
-function stuck(seen: Observation, handleIt: string): Finding {
-  const { signal, graceMs, noHandler, container, server, root } = seen
-  const { answering, waitingForIdleConnections } = seen.atTheEnd!
+function stuck(seen: Observation): Finding {
+  const { signal, graceMs, server, root } = seen
+  const { answering, waitingForIdleConnections, ignoresSignal } = seen.atTheEnd!
   const finding = (detail: string, fix: string): Finding => ({
     id: 'killed-at-grace-period',
     title: `The process was still running ${graceMs / 1000} s after ${signal}, so it was killed.`,
     detail,
     fix,
   })
+  const where = server
+    ? ` The signal went to ${nameOf(root)}, and the server is ${nameOf(server)}.`
+    : ''
   if (waitingForIdleConnections) {
     return finding(
       'It ended as soon as lastorders closed its idle connections, so it was waiting for them. ' +
@@ -217,24 +244,21 @@ function stuck(seen: Observation, handleIt: string): Finding {
       'close the idle connections when you stop. In Node.js, server.closeIdleConnections().',
     )
   }
-  if (container && noHandler) {
+  if (ignoresSignal) {
     return finding(
-      `The first process of the container does not handle ${signal}, and Linux ignores a signal ` +
-        'that the first process does not handle.',
-      `${handleIt} If the first process is a shell or npm, start the server directly.`,
+      `The first process of a container ignores a signal that it does not handle, and this one does not handle ${signal}.${where}`,
+      server ? startDirectly(server) : leaveInOrder(seen),
     )
   }
   if (!answering) {
     return finding(
-      'It no longer answered requests, but something kept it from ending.',
+      `It no longer answered requests, but something kept it from ending.${where}`,
       'look for what is still open, such as a timer or a database connection, and close it or call exit.',
     )
   }
   return finding(
-    server
-      ? `It went on answering as if nothing had happened. The signal went to ${nameOf(root)}, and the server is ${nameOf(server)}.`
-      : 'It went on answering as if nothing had happened.',
-    server ? `start the server directly. Then ${handleIt}` : handleIt,
+    `It went on answering as if nothing had happened.${where}`,
+    server ? startDirectly(server) : leaveInOrder(seen),
   )
 }
 
@@ -242,15 +266,14 @@ function takeNotes({ container, server, exit, signal }: Observation): string[] {
   if (container) return []
   if (server) {
     return [
-      'The server was started through another program. In a container the shell can be a ' +
-        'different one and the signal can stop there. Test the image: lastorders -- docker run ' +
-        '--rm -p 3000 your-image',
+      'the server was started through another program. In a container the shell can be a ' +
+        'different one, and the signal can stop there. Test the image too, with docker run.',
     ]
   }
   if (exit?.signal === signal) {
     return [
-      `As the first process of a container, a server that does not handle ${signal} ignores it, ` +
-        'and is killed at the end of the grace period.',
+      `${signal} itself ended the process. As the first process of a container it would ignore ` +
+        'the signal instead, and be killed at the end of the grace period.',
     ]
   }
   return []

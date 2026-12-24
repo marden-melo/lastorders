@@ -63,7 +63,7 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     lines.push(...wrap(`Fix: ${fix}`, width - 2).map((line) => `  ${line}`))
   }
   if (inProgress.notTested) {
-    notes.unshift('To test requests in progress, add a page that takes a while: --slow /report')
+    notes.unshift('to test requests in progress, add a page that takes a while: --slow /report')
   }
   if (notes.length) lines.push('')
   for (const note of notes) {
@@ -100,7 +100,7 @@ function describeProcess({
   const after = `ended after ${seconds(ended.afterMs!)}`
   const how = ended.exitSignal ? `by ${ended.exitSignal}` : `with exit code ${ended.exitCode}`
   if (ended.serverLeftRunning) return [`${after} ${how}, but the server was still running`, 'bad']
-  return [`${after} ${how}`, findings.some(({ id }) => id === 'ended-at-once') ? 'bad' : 'good']
+  return [`${after} ${how}`, findings.length ? 'none' : 'good']
 }
 
 export function wrap(text: string, width: number): string[] {

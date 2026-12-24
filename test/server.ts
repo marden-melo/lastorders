@@ -72,6 +72,6 @@ switch (mode) {
     process.on('SIGTERM', () => {})
     break
   default:
-    server.listen(Number(process.env.TEST_PORT ?? 0), '127.0.0.1')
+    server.listen(Number(process.env.TEST_PORT ?? 0), process.env.TEST_HOST ?? '127.0.0.1')
 }
 if (process.env.TEST_PID) console.log(`pid ${process.pid}`)

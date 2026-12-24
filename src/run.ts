@@ -3,7 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readSignal } from './container.ts'
 import { NotTested } from './errors.ts'
 import { isPortTaken, resolveUrl, waitForServer } from './find.ts'
-import { hasNoHandler, isRunning, readStatus } from './processes.ts'
+import { isRunning } from './processes.ts'
+import type { ProcessName } from './processes.ts'
 import { Server } from './server.ts'
 import type { Exit } from './server.ts'
 import { Connection, getOnce } from './traffic.ts'
@@ -23,11 +24,6 @@ export interface Options {
   graceMs: number
   startTimeoutMs: number
   logs: boolean
-}
-
-export interface ProcessName {
-  pid: number
-  command: string
 }
 
 /** What was seen. All times are in milliseconds after the signal. */
@@ -51,14 +47,13 @@ export interface Observation {
   /** What has the port, if it is another process. */
   server: ProcessName | undefined
   serverLeftRunning: boolean
-  /** Proof that nothing in the server handles the signal. Only Linux tells. */
-  noHandler: boolean
   /** Whether the server was still running well after the first request was lost. */
   runningAfterFirstLoss: boolean | undefined
   /** Undefined if it had to be killed. */
   exit: Exit | undefined
   /** When it had to be killed: what it was doing. */
-  atTheEnd: { answering: boolean; waitingForIdleConnections: boolean } | undefined
+  atTheEnd:
+    { answering: boolean; waitingForIdleConnections: boolean; ignoresSignal: boolean } | undefined
 }
 
 export async function observe(
@@ -100,11 +95,7 @@ async function stopWithTraffic(
 
   await server.findMain(target.port)
   const { main } = server
-  let noHandler = main !== undefined && hasNoHandler(readStatus(main.pid), signal)
-  if (server.container) {
-    const { status } = await server.container.firstProcess()
-    noHandler = hasNoHandler(status, signal)
-  }
+  const inside = await server.container?.processes(target.port)
 
   await Promise.all(connections.map((connection) => connection.get(target, path)))
   const pool = connections.filter((connection) => connection.idle)
@@ -166,7 +157,8 @@ async function stopWithTraffic(
     const idle = connections.filter((connection) => connection.idle)
     for (const connection of idle) connection.close()
     const waitingForIdleConnections = idle.length > 0 && (await waitForExit(1000)) !== undefined
-    atTheEnd = { answering: outcome === 'answered', waitingForIdleConnections }
+    const ignoresSignal = (await server.container?.ignores(signal)) ?? false
+    atTheEnd = { answering: outcome === 'answered', waitingForIdleConnections, ignoresSignal }
   }
   await server.stop()
 
@@ -176,9 +168,11 @@ async function stopWithTraffic(
     endedAt: result.endedAt - signalledAt,
   })
   const collect = async (requests: Promise<Result>[]) => (await Promise.all(requests)).map(relative)
-  const root = { pid: server.pid, command: options.command.join(' ') }
+  const command = options.command.join(' ')
+  const root = inside?.first ?? { pid: server.pid, command }
+  const serving = inside?.main ?? main
   return {
-    command: root.command,
+    command,
     url: `http://${target.host}${path}`,
     signal,
     windowMs,
@@ -190,9 +184,11 @@ async function stopWithTraffic(
     connections: { open: pool.length, closedByServer },
     fresh: await collect(fresh),
     root,
-    server: main && main.pid !== root.pid ? { pid: main.pid, command: main.command } : undefined,
+    server:
+      serving && serving.pid !== root.pid
+        ? { pid: serving.pid, command: serving.command }
+        : undefined,
     serverLeftRunning: server.leftRunning,
-    noHandler,
     runningAfterFirstLoss,
     exit: exit && { ...exit, at: exit.at - signalledAt },
     atTheEnd,
