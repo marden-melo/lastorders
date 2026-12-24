@@ -49,6 +49,21 @@ describe('what happens to the requests', together, () => {
     assert.equal(seen.process.exitCode, 0)
   })
 
+  test('a server that keeps answering but does not wait for what is open', async () => {
+    const args = ['--window', '0.3', '--slow', '/slow?ms=2000', '--']
+    const seen = await report([...args, ...server('drain-then-cut', '600')])
+    assert.deepEqual(ids(seen), ['in-progress-cut'])
+    assert.equal(seen.requests.inProgress.lost, 5)
+  })
+
+  test('a server that keeps answering, but not for long enough', async () => {
+    const args = ['--window', '1.5', '--slow', '/slow', '--', ...server('drain', '700')]
+    const seen = await report(args)
+    assert.deepEqual(ids(seen), ['new-requests-lost'])
+    assert.ok(seen.requests.newConnections.answered > 0)
+    assert.match(seen.findings[0]!.title, /^The server ended after/)
+  })
+
   test('an answer of 503 while leaving is a lost request', async () => {
     const seen = await report([...WINDOW, '--', ...server('refuse-politely', '1500')])
     assert.deepEqual(ids(seen), ['new-requests-lost'])

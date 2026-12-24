@@ -11,8 +11,11 @@ let leaving = false
 const old = new Set<Socket>()
 
 const server = http.createServer((request, response) => {
-  if (request.url === '/slow') return void setTimeout(() => response.end('slow'), 600)
-  if (request.url === '/missing') return void response.writeHead(404).end()
+  const { pathname, searchParams } = new URL(request.url!, 'http://localhost')
+  if (pathname === '/slow') {
+    return void setTimeout(() => response.end('slow'), Number(searchParams.get('ms') ?? 600))
+  }
+  if (pathname === '/missing') return void response.writeHead(404).end()
   if (mode === 'broken') return void response.writeHead(500).end()
   if (mode === 'stream') return void response.write('and so on')
   if (mode === 'crash-on-request') process.exit(3)
@@ -34,11 +37,17 @@ const onSignal: Record<string, () => void> = {
   close,
   'exit-now': () => process.exit(0),
   drain: () => setTimeout(close, ms),
+  'drain-then-cut': () => setTimeout(() => process.exit(0), ms),
   'no-keep-alive': () => setTimeout(close, ms),
   'refuse-politely': () => setTimeout(close, ms),
   'cut-open-connections': () => setTimeout(close, ms),
   ignore: () => {},
   'wait-for-idle': closeOnlyThePort,
+  // Slow to end, and not because of any connection.
+  'finish-a-job': () => {
+    server.close()
+    setTimeout(() => process.exit(0), ms)
+  },
   'forget-a-timer': () => {
     setInterval(() => {}, 1000)
     server.close()

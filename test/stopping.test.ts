@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { describe, test } from 'node:test'
 import { isRunning } from '../src/processes.ts'
-import { DRAIN, finish, ids, report, server, start, together, WINDOW } from './helpers.ts'
+import { DRAIN, finish, freePort, ids, report, server, start, together, WINDOW } from './helpers.ts'
 
 describe('how the process stops', together, () => {
   const quick = [...WINDOW, '--grace', '1.5']
@@ -20,7 +20,22 @@ describe('how the process stops', together, () => {
   test('a server that waits for idle connections', async () => {
     const seen = await report([...quick, '--', ...server('wait-for-idle')])
     assert.ok(ids(seen).includes('killed-at-grace-period'))
-    assert.match(seen.findings[0]!.detail, /closed its idle connections/)
+    assert.match(seen.findings[0]!.detail, /most likely it was waiting for them/i)
+  })
+
+  test('a server that ends a little late was not waiting for idle connections', async () => {
+    for (const late of ['drain', 'finish-a-job']) {
+      const seen = await report([...quick, '--', ...server(late, '2000')])
+      assert.deepEqual(ids(seen), ['killed-at-grace-period'])
+      assert.doesNotMatch(seen.findings[0]!.detail, /most likely/i)
+    }
+  })
+
+  test('a server that ignores the signal with a slow page is still answering', async () => {
+    const url = ['--url', `http://localhost:${await freePort()}/slow?ms=1500`]
+    const TEST_PORT = new URL(url[1]!).port
+    const seen = await report([...quick, ...url, '--', ...server('ignore')], { TEST_PORT })
+    assert.match(seen.findings[0]!.detail, /as if nothing had happened/)
   })
 
   test('a server that closes the port but does not end', async () => {
@@ -38,6 +53,16 @@ describe('how the process stops', together, () => {
     assert.notEqual(seen.process.server!.pid, seen.process.pid)
     assert.match(seen.process.server!.command, /server\.ts drain/)
     assert.equal(isRunning(seen.process.server!.pid), false)
+  })
+
+  test('a program that passes the signal on is not to blame', async () => {
+    const wrapper = `const child = require('child_process').spawn(process.execPath, process.argv.slice(1))
+      process.on('SIGTERM', () => child.kill('SIGTERM'))
+      child.on('exit', (code) => process.exit(code))`
+    const args = [process.execPath, '-e', wrapper, '--', ...server(...DRAIN).slice(1)]
+    const seen = await report([...WINDOW, '--slow', '/slow', '--', ...args])
+    assert.deepEqual(ids(seen), [])
+    assert.match(seen.process.server!.command, /server\.ts drain/)
   })
 
   test('sends another signal when asked', async () => {

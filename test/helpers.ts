@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import type { Report } from '../src/report.ts'
 
@@ -34,3 +36,12 @@ export const WINDOW = ['--window', '0.6']
 export const windows = process.platform === 'win32'
 export const together = { concurrency: 4, skip: windows }
 export const ids = ({ findings }: Report) => findings.map(({ id }) => id)
+
+export async function freePort(): Promise<number> {
+  const probe = createServer().listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const { port } = probe.address() as AddressInfo
+  probe.close()
+  await once(probe, 'close')
+  return port
+}

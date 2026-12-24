@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { createServer } from 'node:net'
-import type { AddressInfo } from 'node:net'
 import { describe, test } from 'node:test'
-import { DRAIN, lastorders, report, server, WINDOW, windows } from './helpers.ts'
+import { DRAIN, freePort, lastorders, report, server, WINDOW, windows } from './helpers.ts'
 
 describe('the command line', () => {
   for (const [args, message] of [
@@ -29,11 +26,7 @@ describe('the command line', () => {
   }
 
   test('uses the URL it is given', { skip: windows }, async () => {
-    const probe = createServer().listen(0, '127.0.0.1')
-    await once(probe, 'listening')
-    const { port } = probe.address() as AddressInfo
-    probe.close()
-    await once(probe, 'close')
+    const port = await freePort()
     const args = [...WINDOW, '--url', `localhost:${port}/missing`, '--', ...server(...DRAIN)]
     const seen = await report(args, { TEST_PORT: String(port) })
     assert.equal(seen.url, `http://localhost:${port}/missing`)

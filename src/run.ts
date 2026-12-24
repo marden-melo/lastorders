@@ -51,9 +51,16 @@ export interface Observation {
   runningAfterFirstLoss: boolean | undefined
   /** Undefined if it had to be killed. */
   exit: Exit | undefined
-  /** When it had to be killed: what it was doing. */
+  /** When it had to be killed. */
   atTheEnd:
-    { answering: boolean; waitingForIdleConnections: boolean; ignoresSignal: boolean } | undefined
+    | {
+        /** Still taking new connections. */
+        listening: boolean
+        /** How long it took to end once its idle connections were closed, if it did. */
+        endedAfterIdleMs: number | undefined
+        ignoresSignal: boolean
+      }
+    | undefined
 }
 
 export async function observe(
@@ -154,12 +161,15 @@ async function stopWithTraffic(
   const exit = await waitForExit(signalledAt + graceMs - performance.now())
   let atTheEnd: Observation['atTheEnd']
   if (!exit) {
-    const { outcome } = await getOnce(target, path, 1000)
-    const idle = connections.filter((connection) => connection.idle)
-    for (const connection of idle) connection.close()
-    const waitingForIdleConnections = idle.length > 0 && (await waitForExit(1000)) !== undefined
+    const listening = await isPortTaken(target)
     const ignoresSignal = (await server.container?.ignores(signal)) ?? false
-    atTheEnd = { answering: outcome === 'answered', waitingForIdleConnections, ignoresSignal }
+    const idle = connections.filter((connection) => connection.idle)
+    const closedAt = performance.now()
+    for (const connection of idle) connection.close()
+    // If it still takes new connections, the idle ones are not what it is waiting for.
+    const ended = !listening && idle.length > 0 ? await waitForExit(1000) : undefined
+    const endedAfterIdleMs = ended && ended.at - closedAt
+    atTheEnd = { listening, endedAfterIdleMs, ignoresSignal }
   }
   await server.stop()
 

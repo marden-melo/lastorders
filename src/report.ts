@@ -142,10 +142,10 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
     return [
       {
         id: 'server-left-running',
-        title: `${signal} stopped the command, not the server.`,
+        title: 'The command ended, and the server was still running.',
         detail:
           `The signal went to ${nameOf(root)}, which ended after ${seconds(exit.at)}. ` +
-          `The server, ${nameOf(server)}, was still running. In a container, everything left is ` +
+          `The server is ${nameOf(server)}. In a container, everything left is ` +
           'killed at that moment, so lastorders did the same.',
         fix: startDirectly(server),
       },
@@ -227,7 +227,7 @@ function whatHappenedToNew(
 
 function stuck(seen: Observation): Finding {
   const { signal, graceMs, server, root } = seen
-  const { answering, waitingForIdleConnections, ignoresSignal } = seen.atTheEnd!
+  const { listening, endedAfterIdleMs, ignoresSignal } = seen.atTheEnd!
   const finding = (detail: string, fix: string): Finding => ({
     id: 'killed-at-grace-period',
     title: `The process was still running ${graceMs / 1000} s after ${signal}, so it was killed.`,
@@ -237,10 +237,11 @@ function stuck(seen: Observation): Finding {
   const where = server
     ? ` The signal went to ${nameOf(root)}, and the server is ${nameOf(server)}.`
     : ''
-  if (waitingForIdleConnections) {
+  if (endedAfterIdleMs !== undefined) {
     return finding(
-      'It ended as soon as lastorders closed its idle connections, so it was waiting for them. ' +
-        'A load balancer keeps such connections open.',
+      'It had closed its port, but not the idle connections that lastorders keeps open, as a ' +
+        `load balancer does. When lastorders closed them, it ended after ${seconds(endedAfterIdleMs)}. ` +
+        'Most likely it was waiting for them.',
       'close the idle connections when you stop. In Node.js, server.closeIdleConnections().',
     )
   }
@@ -250,14 +251,14 @@ function stuck(seen: Observation): Finding {
       server ? startDirectly(server) : leaveInOrder(seen),
     )
   }
-  if (!answering) {
+  if (!listening) {
     return finding(
-      `It no longer answered requests, but something kept it from ending.${where}`,
+      `It had closed its port, but something kept it from ending.${where}`,
       'look for what is still open, such as a timer or a database connection, and close it or call exit.',
     )
   }
   return finding(
-    `It went on answering as if nothing had happened.${where}`,
+    `It went on taking connections as if nothing had happened.${where}`,
     server ? startDirectly(server) : leaveInOrder(seen),
   )
 }
