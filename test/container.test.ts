@@ -18,9 +18,9 @@ const node = (...args: string[]) => ['node', 'server.ts', ...args]
 const LABEL = 'lastorders-test'
 
 describe('in a container', { concurrency: 3, skip: missing && `no image ${IMAGE}` }, () => {
-  const run = (name: string, options: string[], command: string[]) =>
+  const run = (name: string, options: string[], command: string[], ...grace: string[]) =>
     report([
-      ...[...WINDOW, '--grace', '4', '--slow', '/slow', '--'],
+      ...[...WINDOW, ...grace, '--slow', '/slow', '--'],
       ...container(['--label', `${LABEL}=${name}`, ...options], command),
     ])
   const left = (name: string) =>
@@ -33,14 +33,15 @@ describe('in a container', { concurrency: 3, skip: missing && `no image ${IMAGE}
   })
 
   test('a first process with no handler ignores the signal, and nothing is left', async () => {
-    const seen = await run('bare', [], node('none'))
+    const seen = await run('bare', [], node('none'), '--grace', '4')
     assert.deepEqual(ids(seen), ['killed-at-grace-period'])
     assert.match(seen.findings[0]!.detail, /ignores a signal that it does not handle/)
     assert.equal(left('bare'), '')
   })
 
   test('a shell as the first process', async () => {
-    const seen = await run('shell', [], ['sh', '-c', `${node(...DRAIN).join(' ')}; echo done`])
+    const shell = ['sh', '-c', `${node(...DRAIN).join(' ')}; echo done`]
+    const seen = await run('shell', [], shell, '--grace', '4')
     assert.deepEqual(ids(seen), ['killed-at-grace-period'])
     assert.equal(seen.process.pid, 1)
     assert.match(seen.process.server!.command, /^node server\.ts drain/)
