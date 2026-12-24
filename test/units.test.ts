@@ -44,7 +44,7 @@ test('reads the open ports of Linux', () => {
   assert.deepEqual(parseProcNet(text), [
     { inode: '111', address: '127.0.0.1', port: 3000 },
     { inode: '222', address: '*', port: 8080 },
-    { inode: '444', address: '0000:0000:0000:0000:0000:0000:0000:0001', port: 80 },
+    { inode: '444', address: '::1', port: 80 },
   ])
 })
 

@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -23,13 +22,25 @@ export class Server {
   /** Whether it was still running when the command ended. */
   leftRunning = false
   exit: Exit | undefined
+  /** Rejects if there is no such command. */
+  readonly started: Promise<void>
   readonly exited: Promise<Exit>
   #family: Process[] = []
   #output = ''
 
-  private constructor(child: ChildProcess, container: Container | undefined, logs: boolean) {
-    this.container = container
-    this.pid = child.pid!
+  constructor(command: readonly string[], logs: boolean) {
+    this.container = Container.from(command)
+    const [program = '', ...args] = this.container?.command ?? command
+    // In a group of its own, a Ctrl+C in this terminal does not reach it.
+    const child = spawn(program, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    this.started = once(child, 'spawn').then(
+      () => undefined,
+      ({ code }: NodeJS.ErrnoException) => {
+        const reason = code === 'ENOENT' ? 'There is no such command' : `It did not start (${code})`
+        throw new NotTested(`${reason}: ${program}`)
+      },
+    )
+    this.pid = child.pid ?? 0
     for (const stream of [child.stdout!, child.stderr!]) {
       stream.setEncoding('utf8')
       stream.on('data', (text: string) => {
@@ -47,22 +58,6 @@ export class Server {
         resolve(this.exit)
       })
     })
-  }
-
-  static async start(command: readonly string[], logs: boolean): Promise<Server> {
-    const container = Container.from(command)
-    const [program = '', ...args] = container?.command ?? command
-    // In a group of its own, a Ctrl+C in this terminal does not reach it.
-    const child = spawn(program, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    try {
-      await once(child, 'spawn')
-    } catch (error) {
-      container?.forget()
-      const { code } = error as NodeJS.ErrnoException
-      const reason = code === 'ENOENT' ? 'There is no such command' : `It did not start (${code})`
-      throw new NotTested(`${reason}: ${program}`)
-    }
-    return new Server(child, container, logs)
   }
 
   /** The last lines it printed. */
@@ -94,6 +89,7 @@ export class Server {
   /** Kills what is left. Nothing that this command started may stay behind. */
   async stop(): Promise<void> {
     if (this.container) await this.container.kill()
+    if (!this.pid) return this.container?.forget()
     for (const end = performance.now() + 5000; performance.now() < end; await sleep(50)) {
       const left = await this.family()
       if (!left.length) break

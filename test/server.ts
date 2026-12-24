@@ -1,8 +1,9 @@
 // A server that stops in the way its first argument says.
 import { spawn } from 'node:child_process'
+import { lookup } from 'node:dns/promises'
 import http from 'node:http'
 import net from 'node:net'
-import type { Socket } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 
 const [mode = '', value = '0'] = process.argv.slice(2)
 const ms = Number(value)
@@ -67,6 +68,19 @@ switch (mode) {
     http.createServer((_, response) => response.end('metrics')).listen(0, '127.0.0.1')
     server.listen(0, '127.0.0.1')
     break
+  case 'two-addresses': {
+    // As Fastify does with localhost: the second address is closed without waiting.
+    const [first, second] = await lookup('localhost', { all: true })
+    server.listen(0, first!.address, () => {
+      const { port } = server.address() as AddressInfo
+      if (second)
+        http
+          .createServer(server.listeners('request')[0] as http.RequestListener)
+          .listen(port, second.address)
+    })
+    process.on('SIGTERM', close)
+    break
+  }
   case 'child-in-another-group':
     spawn(process.execPath, [import.meta.filename, 'ignore'], { detached: true, stdio: 'ignore' })
     process.on('SIGTERM', () => {})

@@ -69,6 +69,11 @@ describe('what happens to the requests', together, () => {
     assert.match(seen.requests.reusedConnections.notTested!, /closes the connection/)
   })
 
+  test('uses the address that localhost leads to, if there are two', async () => {
+    const args = ['--window', '0', '--slow', '/slow', '--', ...server('two-addresses')]
+    assert.deepEqual(ids(await report(args)), [])
+  })
+
   test('a page that is too fast is not counted as tested', async () => {
     const seen = await report([...WINDOW, '--', ...server(...DRAIN)])
     assert.equal(seen.code, 0)

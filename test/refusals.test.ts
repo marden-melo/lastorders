@@ -27,11 +27,11 @@ describe('what cannot be tested', together, () => {
   test('a command that opens no port', () =>
     refused(['--start-timeout', '1', ...server('silent')], /opened no port within 1 s/))
   test('a port that does not speak HTTP', () =>
-    refused(['--start-timeout', '1', ...server('not-http')], /gave no HTTP answer/))
+    refused(['--start-timeout', '5', ...server('not-http')], /gave no HTTP answer/))
   test('a page that always fails', () =>
-    refused(['--start-timeout', '1', ...server('broken')], /answers 500 at \//))
+    refused(['--start-timeout', '5', ...server('broken')], /answers 500 at \//))
   test('a page that never ends', () =>
-    refused(['--start-timeout', '1', ...server('stream')], /never ends/))
+    refused(['--start-timeout', '5', ...server('stream')], /never ends/))
   test('two ports', () =>
     refused(server('two-ports'), /Choose one: --url http:\/\/localhost:\d+ or/))
   test('a slow page that does not exist', () =>

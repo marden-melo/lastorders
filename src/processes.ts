@@ -134,7 +134,8 @@ function readHexAddress(hex: string): string {
   if (/^0+$/.test(hex)) return '*'
   const bytes = hex.match(/.{8}/g)!.flatMap((word) => word.match(/../g)!.reverse())
   if (bytes.length === 4) return bytes.map((byte) => parseInt(byte, 16)).join('.')
-  return bytes.join('').match(/.{4}/g)!.join(':')
+  // Written in the same way as everywhere else, so that it can be compared.
+  return new URL(`http://[${bytes.join('').match(/.{4}/g)!.join(':')}]`).hostname.slice(1, -1)
 }
 
 async function listenersFromLsof(pids: number[]): Promise<Listener[]> {

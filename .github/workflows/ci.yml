@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        # 22.18 is the oldest one we support.
+        node: ['22.18', 22, 24, 26]
+        include:
+          - os: macos-15-intel
+            node: 24
+          - os: windows-latest
+            node: 24
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tests that use Docker only run where this image is.
+      - if: runner.os == 'Linux'
+        run: docker pull --quiet node:24-slim
+      - run: pnpm run check
+      - run: pnpm run build
+      - name: Install and run the package
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          npm init -y > /dev/null
+          npm install ../lastorders-*.tgz
+          npx lastorders --version
+          cat > server.js <<'EOF'
+          const server = require('http').createServer((_, response) => response.end('ok'))
+          server.listen(0)
+          if (process.argv[2]) {
+            const close = () => server.close(() => process.exit())
+            process.on('SIGTERM', () => setTimeout(close, 5000))
+          }
+          EOF
+          npx lastorders -- node server.js well
+          if npx lastorders --json -- node server.js > report.json; then exit 1; fi
+          node -e "
+            const { findings } = require('./report.json')
+            if (findings[0]?.id !== 'ended-at-once') throw new Error('the loss was not seen')
+          "

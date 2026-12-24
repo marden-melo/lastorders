@@ -69,10 +69,11 @@ export async function observe(
       )
     }
   }
-  const server = await Server.start(options.command, options.logs)
+  const server = new Server(options.command, options.logs)
   onStart(server)
   const connections = Array.from({ length: CONNECTIONS }, () => new Connection())
   try {
+    await server.started
     const target = await waitForServer(server, place, options.startTimeoutMs)
     return await stopWithTraffic(server, target, place?.path ?? '/', connections, options)
   } finally {

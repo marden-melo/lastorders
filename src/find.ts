@@ -8,7 +8,6 @@ import type { Server } from './server.ts'
 import { getOnce } from './traffic.ts'
 import type { Target } from './traffic.ts'
 
-const LOOPBACK = ['127.0.0.1', '::1']
 const EVERY_MS = 100
 
 /** Where to send the requests. */
@@ -104,20 +103,21 @@ export async function waitForServer(
   throw new NotTested(neverAnswered(server, place, seen, timeout), server.output)
 }
 
-/** The ports that the command has open now. Addresses that mean the same port come first to last. */
+/** One address for each port that the command has open now. */
 async function openTargets(server: Server, seenPorts: number[]): Promise<Target[]> {
   const open = server.container
     ? (await server.container.ports()).map((port) => ({ address: '*', port }))
     : await server.listeners()
-  const targets = new Map<number, Target>()
-  for (const { address, port } of open) {
-    if (!seenPorts.includes(port)) seenPorts.push(port)
-    const known = targets.get(port)
-    if (known?.address === LOOPBACK[0]) continue
-    const usable = address === '*' ? LOOPBACK[0]! : address
-    targets.set(port, { address: usable, port, host: `localhost:${port}` })
-  }
-  return [...targets.values()]
+  const ports = [...new Set(open.map(({ port }) => port))]
+  seenPorts.push(...ports.filter((port) => !seenPorts.includes(port)))
+  // Some servers listen on 127.0.0.1 and ::1 apart, and take good care only of the first one.
+  const localhost = open.length > ports.length ? await lookup('localhost', { all: true }) : []
+  return ports.map((port) => {
+    const addresses = open.filter((item) => item.port === port).map(({ address }) => address)
+    const usual = localhost.find(({ address }) => addresses.includes(address))
+    const address = addresses.includes('*') ? '127.0.0.1' : (usual?.address ?? addresses[0]!)
+    return { address, port, host: `localhost:${port}` }
+  })
 }
 
 function endedEarly(server: Server): NotTested {
