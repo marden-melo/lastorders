@@ -256,17 +256,20 @@ async function openAll(
   )
 }
 
-/** How long the page takes. The second time, because the first one can include a slow start. */
+/**
+ * How long the page takes. The shorter of two times, because the first one can include a slow start,
+ * and either can be late on a busy computer. The signal has to go out before the page answers.
+ */
 async function measure(
   server: Server,
   target: Target,
   path: string,
   { slow, startTimeoutMs }: Options,
 ): Promise<number> {
-  let takes = 0
+  let takes = Infinity
   for (let i = 0; i < 2; i++) {
     const { outcome, status, startedAt, endedAt } = await getOnce(target, path, startTimeoutMs)
-    takes = endedAt - startedAt
+    takes = Math.min(takes, endedAt - startedAt)
     if (slow !== undefined && status !== undefined && status >= 400) {
       throw new NotTested(`The page in --slow, ${path}, answered ${status}. Use one that works.`)
     }

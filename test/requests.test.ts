@@ -116,6 +116,12 @@ describe('what happens to the requests', together, () => {
     assert.deepEqual(ids(await report(args)), [])
   })
 
+  test('a page that took longer only once is still caught halfway', async () => {
+    const args = [...WINDOW, '--slow', '/slower-once', '--', ...server(...DRAIN)]
+    const seen = await report(args)
+    assert.equal(seen.requests.inProgress.answered, 5)
+  })
+
   test('a page that is too fast is not counted as tested', async () => {
     const seen = await report([...WINDOW, '--', ...server(...DRAIN)])
     assert.equal(seen.code, 0)
