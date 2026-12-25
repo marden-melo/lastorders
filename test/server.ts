@@ -30,6 +30,23 @@ const server = http.createServer((request, response) => {
   if (mode === 'no-keep-alive') response.setHeader('Connection', 'close')
   response.end('ok')
 })
+if (mode === 'one-at-a-time') {
+  // As a server with a single thread, which waits for more requests on the connection it has.
+  let current: Socket | undefined
+  const line: Socket[] = []
+  const listener = server.listeners('connection')[0] as (socket: Socket) => void
+  const next = () => {
+    current = line.shift()
+    if (!current) return
+    current.once('close', next)
+    listener.call(server, current)
+  }
+  server.removeAllListeners('connection')
+  server.on('connection', (socket) => {
+    line.push(socket)
+    if (!current) next()
+  })
+}
 if (mode === 'cut-open-connections') server.on('connection', (socket) => leaving || old.add(socket))
 
 /** Waits for the requests in progress, as server.close() does, then ends. */
