@@ -152,6 +152,7 @@ export class Container {
     do {
       const created = await this.#find('--filter', 'status=created')
       const running = created || (await this.#find(...RUNNING))
+      this.#id ||= running ?? ''
       if (running === '') return stopped
       // No answer is not the same as no container. If it was never seen, there may be no Docker.
       if (running === undefined && !this.#id) return stopped
