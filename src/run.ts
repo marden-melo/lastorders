@@ -4,7 +4,6 @@ import { readSignal } from './container.ts'
 import { NotTested } from './errors.ts'
 import { endedEarly, isPortTaken, resolveUrl, waitForServer } from './find.ts'
 import type { Where } from './find.ts'
-import { isRunning } from './processes.ts'
 import type { ProcessName } from './processes.ts'
 import { Server } from './server.ts'
 import type { Exit } from './server.ts'
@@ -50,8 +49,6 @@ export interface Observation {
   /** What has the port, if it is another process. */
   server: ProcessName | undefined
   serverLeftRunning: boolean
-  /** Whether the server was still running well after the first request was lost. */
-  runningAfterFirstLoss: boolean | undefined
   /** Undefined if it had to be killed. */
   exit: Exit | undefined
   /** When it had to be killed. */
@@ -136,29 +133,14 @@ async function stopWithTraffic(
   const signalledAt = performance.now()
   server.send(signal)
 
-  let runningAfterFirstLoss: boolean | undefined
-  let lossSeen = false
-  const watch = async (request: Promise<Result>) => {
-    const result = await request
-    if (result.outcome !== 'answered' && result.endedAt >= signalledAt && !lossSeen) {
-      lossSeen = true
-      // A process that is ending closes its port a little before it is gone.
-      if (main) {
-        await sleep(150)
-        runningAfterFirstLoss = isRunning(main.pid) && !server.exit
-      }
-    }
-    return result
-  }
-  const watchedHalfway = halfway.map(watch)
   const reused: Promise<Result>[] = []
   const fresh: Promise<Result>[] = []
   let turn = 0
   for (let next = REQUEST_EVERY_MS / 2; next < windowMs;) {
     await sleep(Math.max(signalledAt + next - performance.now(), 0))
-    fresh.push(watch(getOnce(target, path)))
+    fresh.push(getOnce(target, path))
     const free = pool.filter((connection) => connection.idle)
-    if (free.length) reused.push(watch(free[turn++ % free.length]!.get(target, path)))
+    if (free.length) reused.push(free[turn++ % free.length]!.get(target, path))
     // A busy computer can be late. The requests it missed are not sent all at once.
     next = Math.max(next + REQUEST_EVERY_MS, performance.now() - signalledAt)
   }
@@ -198,7 +180,7 @@ async function stopWithTraffic(
     endedAt: result.endedAt - signalledAt,
   })
   const collect = async (requests: Promise<Result>[]) => (await Promise.all(requests)).map(relative)
-  const inProgress = (await collect(watchedHalfway)).filter(({ endedAt }) => endedAt >= 0)
+  const inProgress = (await collect(halfway)).filter(({ endedAt }) => endedAt >= 0)
   if (options.slow !== undefined && !inProgress.length) {
     throw new NotTested(
       `${slowPath} took ${Math.ceil(takesMs)} ms at first, but the next answers came before the ` +
@@ -226,7 +208,6 @@ async function stopWithTraffic(
         ? { pid: serving.pid, command: serving.command }
         : undefined,
     serverLeftRunning: server.leftRunning,
-    runningAfterFirstLoss,
     exit: exit && { ...exit, at: exit.at - signalledAt },
     atTheEnd,
   }
