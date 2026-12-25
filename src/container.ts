@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { constants } from 'node:os'
 import { basename } from 'node:path'
 import { promisify } from 'node:util'
+import { NotTested } from './errors.ts'
 import { hasNoHandler, parseProcNet } from './processes.ts'
 import type { ProcessName } from './processes.ts'
 
@@ -10,6 +11,29 @@ const execFileAsync = promisify(execFile)
 
 /** Made to be the first process of a container, and to pass every signal on to their only child. */
 const INITS = ['docker-init', 'tini', 'tini-static', 'dumb-init', 'catatonit', 'podman-init']
+
+/** The options of docker and podman that go before the command and take the next word as value. */
+const WITH_VALUE = new Set(
+  (
+    '-c --context --config -H --host -l --log-level --tlscacert --tlscert --tlskey ' +
+    '--connection --url --identity --root --runroot --runtime --storage-driver --storage-opt ' +
+    '--cgroup-manager --conmon --events-backend --hooks-dir --imagestore --module ' +
+    '--network-cmd-path --network-config-dir --out --ssh --tmpdir --volumepath'
+  ).split(' '),
+)
+
+/** Where the command begins, after the options of docker itself. */
+function skipOptions(args: string[]): number {
+  let at = 0
+  while (args[at]?.startsWith('-')) at += WITH_VALUE.has(args[at]!) ? 2 : 1
+  return at
+}
+
+const cannotStop = (command: string) =>
+  new NotTested(
+    `lastorders can't find and stop the containers of "${command}", and would leave them running. ` +
+      'Start the image of the server with docker run.',
+  )
 
 /** Prints the open ports, then the command, the parent and the sockets of each process. */
 const LIST_INSIDE = `cat /proc/net/tcp /proc/net/tcp6 2>/dev/null
@@ -46,21 +70,32 @@ export function readInside(text: string, port: number) {
 export class Container {
   readonly command: string[]
   readonly #program: string
+  /** The ones before `run`, such as `--context`, which say where the containers are. */
+  readonly #options: string[]
   readonly #label = `lastorders=${randomUUID()}`
   #id = ''
 
-  private constructor(program: string, before: string[], after: string[]) {
+  private constructor(program: string, options: string[], before: string[], after: string[]) {
     this.#program = program
+    this.#options = options
     // The only way to know which container is ours, to ask about it and to stop it at the end.
-    this.command = [program, ...before, '--label', this.#label, ...after]
+    this.command = [program, ...options, ...before, '--label', this.#label, ...after]
   }
 
   static from(command: readonly string[]): Container | undefined {
     const [program = '', ...args] = command
-    if (!['docker', 'podman'].includes(basename(program))) return undefined
-    const run = args[0] === 'container' ? 1 : 0
-    if (args[run] !== 'run') return undefined
-    return new Container(program, args.slice(0, run + 1), args.slice(run + 1))
+    const name = basename(program)
+    if (/^(docker|podman)-compose$/.test(name)) throw cannotStop(name)
+    if (!['docker', 'podman'].includes(name)) return undefined
+    const first = skipOptions(args)
+    const run = args[first] === 'container' ? first + 1 : first
+    if (args[run] !== 'run') throw cannotStop([name, ...args.slice(first, run + 1)].join(' '))
+    return new Container(
+      program,
+      args.slice(0, first),
+      args.slice(first, run + 1),
+      args.slice(run + 1),
+    )
   }
 
   /** The ports of this computer that lead to the container. */
@@ -113,7 +148,7 @@ export class Container {
   }
 
   #run(args: string[]): Promise<string> {
-    return execFileAsync(this.#program, args, { timeout: 10_000 }).then(
+    return execFileAsync(this.#program, [...this.#options, ...args], { timeout: 10_000 }).then(
       ({ stdout }) => stdout,
       () => '',
     )
