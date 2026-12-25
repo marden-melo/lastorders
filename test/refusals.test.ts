@@ -44,6 +44,11 @@ describe('what cannot be tested', together, () => {
     refused(['--start-timeout', '5', ...server('broken')], /answers 500 at \//))
   test('a page that never ends', () =>
     refused(['--start-timeout', '5', ...server('stream')], /never ends/))
+  test('a server that takes one connection at a time', () =>
+    refused(
+      ['--start-timeout', '5', ...server('one-at-a-time')],
+      /answered 1 of 5 connections .* waiting for 5 s\. It may take only one connection/,
+    ))
   test('two ports', () =>
     refused(server('two-ports'), /Choose one: --url http:\/\/localhost:\d+ or/))
   test('a slow page that does not exist', () =>

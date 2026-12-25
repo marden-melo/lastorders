@@ -118,7 +118,7 @@ async function stopWithTraffic(
   const { main } = server
   const inside = await server.container?.processes(target.port)
 
-  await Promise.all(connections.map((connection) => connection.get(target, path)))
+  await openAll(connections, target, path, options.startTimeoutMs)
   const pool = connections.filter((connection) => connection.idle)
 
   const halfway: Promise<Result>[] = []
@@ -239,6 +239,28 @@ async function stopSignalOf(server: Server): Promise<NodeJS.Signals> {
     throw new NotTested(`This image stops with ${name}, which Node.js can't send. Use --signal.`)
   }
   return signal
+}
+
+/** Leaves every connection open and idle, as the ones of a load balancer. */
+async function openAll(
+  connections: Connection[],
+  target: Target,
+  path: string,
+  timeout: number,
+): Promise<void> {
+  let waiting = connections.length
+  const all = connections.map((connection) => connection.get(target, path).then(() => waiting--))
+  const timer = new AbortController()
+  const late = sleep(timeout, true, { signal: timer.signal }).catch(() => false)
+  const isLate = await Promise.race([Promise.all(all).then(() => false), late])
+  timer.abort()
+  if (!isLate) return
+  const answered = connections.length - waiting
+  throw new NotTested(
+    `The server answered ${answered} of ${connections.length} connections opened at the same ` +
+      `time, and left the others waiting for ${timeout / 1000} s. It may take only one connection ` +
+      'at a time, and a load balancer keeps several open. Start it with more threads or workers.',
+  )
 }
 
 /** How long the page takes. The second time, because the first one can include a slow start. */
