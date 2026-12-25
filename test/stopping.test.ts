@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import type { TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { isRunning } from '../src/processes.ts'
 import { DRAIN, finish, freePort, ids, report, server, start, together, WINDOW } from './helpers.ts'
+
+const fakeDocker = fileURLToPath(new URL('fake-docker.ts', import.meta.url))
 
 describe('how the process stops', together, () => {
   const quick = [...WINDOW, '--grace', '1.5']
@@ -88,6 +96,32 @@ describe('how the process stops', together, () => {
     assert.equal(code, 130)
     assert.equal(stdout, '')
     assert.equal(isRunning(pid), false)
+  })
+
+  /** Interrupts lastorders while its container is still to be created, `after` ms from there. */
+  const interruptWithFakeDocker = async (t: TestContext, after: number, errors = 0) => {
+    const folder = mkdtempSync(join(tmpdir(), 'lastorders-'))
+    t.after(() => rmSync(folder, { recursive: true }))
+    const file = (name: string) => join(folder, name)
+    writeFileSync(file('docker'), `#!/bin/sh\nexec '${process.execPath}' '${fakeDocker}' "$@"\n`)
+    chmodSync(file('docker'), 0o755)
+    writeFileSync(file('errors'), String(errors))
+    const child = start(['--', file('docker'), 'run', 'my-app'], { FAKE_DOCKER: folder })
+    const ending = finish(child)
+    while (!existsSync(file('asked'))) await sleep(20)
+    child.kill('SIGINT')
+    await sleep(after)
+    writeFileSync(file('created'), '')
+    assert.equal((await ending).code, 130)
+    return existsSync(file('created'))
+  }
+
+  test('waits for a container that Docker is slow to create, to remove it', async (t) => {
+    assert.equal(await interruptWithFakeDocker(t, 4000), false)
+  })
+
+  test('asks again when Docker fails to say if there is a container', async (t) => {
+    assert.equal(await interruptWithFakeDocker(t, 0, 6), false)
   })
 
   test('kills the server when lastorders itself is told to stop', async () => {

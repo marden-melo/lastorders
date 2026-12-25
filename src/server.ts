@@ -13,6 +13,12 @@ export interface Exit {
   signal: NodeJS.Signals | null
 }
 
+/**
+ * How long Docker may take to create or remove a container on a busy computer. An image that has to
+ * be downloaded takes longer, but then nothing is created without the command.
+ */
+const DOCKER_MS = 5000
+
 /** The command under test and everything it starts. */
 export class Server {
   readonly container: Container | undefined
@@ -89,19 +95,34 @@ export class Server {
 
   /** Kills what is left. Nothing that this command started may stay behind. */
   async stop(): Promise<void> {
-    await this.container?.stop()
     if (!this.pid) return
+    const { container } = this
+    // Docker goes on creating a container after its command is killed. While the command runs, it
+    // is certain that the container is still to come, so it is better to wait for it first.
+    const interrupted = container !== undefined && !this.ready && !this.exit
+    if (interrupted) await this.#waitForContainer(container, () => this.exit !== undefined)
+    // With --rm, the command ends by itself after the container is removed.
+    if ((await container?.stop()) === 'killed') {
+      await Promise.race([this.exited, sleep(DOCKER_MS, undefined, { ref: false })])
+    }
     for (const end = performance.now() + 5000; performance.now() < end; await sleep(50)) {
       const left = await this.family()
       if (!left.length) break
       if (!this.exit) this.#killGroup()
       for (const { pid } of left) kill(pid)
     }
-    // The container can appear just after its command is gone, if it was still being created.
-    if (this.container && !this.ready) {
-      await sleep(500)
-      await this.container.stop()
+    if (interrupted) await this.#waitForContainer(container)
+    if ((await container?.stop()) === 'unknown') {
+      console.error(
+        `lastorders: Docker is not answering, and a container may be left. Remove it with: ${container!.howToRemove}`,
+      )
     }
+  }
+
+  /** Until it exists, or for as long as a busy computer may take to create it. */
+  async #waitForContainer(container: Container, isOver = () => false): Promise<void> {
+    const end = performance.now() + DOCKER_MS
+    while (performance.now() < end && !isOver() && !(await container.exists())) await sleep(200)
   }
 
   #killGroup(): void {
