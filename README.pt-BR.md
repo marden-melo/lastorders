@@ -138,7 +138,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 
 ```json
 {
-  "lastorders": "0.1.0",
+  "lastorders": "0.2.0",
   "ok": false,
   "command": "node server.js",
   "url": "http://localhost:3000/",
