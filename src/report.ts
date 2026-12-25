@@ -301,6 +301,13 @@ function takeNotes(
   if (status >= 400) {
     return [`${url} answers ${status}. Use --url to test with a real page, such as --url /products`]
   }
+  // With losses, there is something more important to say.
+  if (!findings.length && exit?.code && !isSignalCode(exit.code)) {
+    return [
+      `the process ended with exit code ${exit.code}. No request was lost, but the platform may show ` +
+        'it as a failure. After a deploy stops it, a server should end with 0.',
+    ]
+  }
   if (container || findings.some(({ id }) => id === 'server-left-running')) return []
   if (server) {
     return [
@@ -317,3 +324,6 @@ function takeNotes(
   }
   return []
 }
+
+/** 143 is how shells, Java and others say that they ended because of SIGTERM, and not of an error. */
+const isSignalCode = (code: number) => code > 128

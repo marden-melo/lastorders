@@ -116,7 +116,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 | 1         | Requests were lost, or the server did not stop by itself |
 | 2         | The test could not be done. The reason is printed        |
 
-0 says nothing about a line that shows `not observed`, so use `--slow` here.
+0 says nothing about a line that shows `not observed`, so use `--slow` here. The exit code of your server does not change the result either: if it is not 0, a note says so.
 
 ## Options
 

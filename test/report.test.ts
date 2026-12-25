@@ -67,6 +67,17 @@ test('a page got worse only if it worked before, and not because of too many req
   assert.equal(now(200, 429), 'answered')
 })
 
+test('says when the server ended with an error, although nothing was lost', () => {
+  const notes = (code: number) => {
+    const report = makeReport(see({ fresh: [at(50)], exit: { at: 700, code, signal: null } }))
+    assert.equal(report.ok, true)
+    return report.notes.join()
+  }
+  assert.match(notes(1), /ended with exit code 1\./)
+  assert.equal(notes(0), '')
+  assert.equal(notes(143), '')
+})
+
 test('the end of docker run says nothing about when the server in it ended', () => {
   const exit = { at: 1200, code: 0, signal: null }
   const fresh = [at(50), ...refused(150, 250, 350, 450, 550, 650)]
