@@ -7,7 +7,7 @@ import type { Where } from './find.ts'
 import type { ProcessName } from './processes.ts'
 import { Server } from './server.ts'
 import type { Exit } from './server.ts'
-import { Connection, getOnce } from './traffic.ts'
+import { comparedWith, Connection, getOnce } from './traffic.ts'
 import type { Result, Target } from './traffic.ts'
 
 const CONNECTIONS = 5
@@ -84,7 +84,15 @@ export async function observe(
     await server.started
     const { target, status } = await waitForServer(server, place, options.startTimeoutMs)
     server.ready = true
-    const seen = await stopWithTraffic(server, target, place.path, connections, options, onWait)
+    const seen = await stopWithTraffic(
+      server,
+      target,
+      status,
+      place.path,
+      connections,
+      options,
+      onWait,
+    )
     return { ...seen, status }
   } finally {
     for (const connection of connections) connection.close()
@@ -95,6 +103,7 @@ export async function observe(
 async function stopWithTraffic(
   server: Server,
   target: Target,
+  status: number,
   path: string,
   connections: Connection[],
   options: Options,
@@ -179,8 +188,11 @@ async function stopWithTraffic(
     startedAt: result.startedAt - signalledAt,
     endedAt: result.endedAt - signalledAt,
   })
-  const collect = async (requests: Promise<Result>[]) => (await Promise.all(requests)).map(relative)
-  const inProgress = (await collect(halfway)).filter(({ endedAt }) => endedAt >= 0)
+  const collect = async (requests: Promise<Result>[], before = status) =>
+    (await Promise.all(requests)).map((result) => relative(comparedWith(before, result)))
+  // The page in --slow has to work, or the test would have ended before.
+  const slowStatus = options.slow === undefined ? status : 200
+  const inProgress = (await collect(halfway, slowStatus)).filter(({ endedAt }) => endedAt >= 0)
   if (options.slow !== undefined && !inProgress.length) {
     throw new NotTested(
       `${slowPath} took ${Math.ceil(takesMs)} ms at first, but the next answers came before the ` +

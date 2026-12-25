@@ -75,7 +75,7 @@ Some setups stop the traffic first, for example with a `preStop` hook that sleep
 
 A page has to take at least 200 ms to be caught halfway. Most don't, so say which one does with `--slow`. Without it, that line says `not observed`. If the page in `--slow` turns out to be faster, the exit code is 2, because nothing was tested.
 
-An answer with status 500 or more counts as lost. A 404 counts as answered.
+An answer with status 500 or more counts as lost. So does one of 400 or more, except 429, from a page that worked before the signal. A 404 from a page that was never there counts as answered.
 
 When the first process of a container ends, Linux kills the others. lastorders does the same when your command ends, so a server that was left running shows up as what it would be: a loss. If your command also starts a database, use one that you can lose.
 
@@ -198,7 +198,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 
 - `ok` is `false` when there are `findings`, and `null` when the test could not be done. In that case the only other fields are `lastorders`, `error` and `output`, with the last lines of the server.
 - `status` is what the page answered before the signal.
-- `how` counts the lost requests by kind: `refused`, `closed` (before any answer), `cut` (in the middle of the answer) and `error` (status 500 or more).
+- `how` counts the lost requests by kind: `refused`, `closed` (before any answer), `cut` (in the middle of the answer) and `error` (status 500 or more, or 400 or more from a page that worked before the signal).
 - `findings[].id` is one of `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use it in scripts, because the texts can change.
 - `process.server` is there when the process with the port is not the one that got the signal.
 - `notes` are things worth knowing. They don't change `ok`.

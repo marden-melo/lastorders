@@ -24,6 +24,7 @@ const server = http.createServer((request, response) => {
   if (mode === 'stream') return void response.write('and so on')
   if (mode === 'crash-on-request') process.exit(3)
   if (leaving && mode === 'refuse-politely') return void response.writeHead(503).end()
+  if (leaving && mode === 'forget-the-pages') return void response.writeHead(404).end()
   if (leaving && mode === 'cut-open-connections' && old.has(request.socket)) {
     return void request.socket.destroy()
   }
@@ -66,6 +67,7 @@ const onSignal: Record<string, () => void> = {
       process.kill(process.pid, 'SIGTERM')
     }),
   'no-keep-alive': () => setTimeout(close, ms),
+  'forget-the-pages': () => setTimeout(close, ms),
   'refuse-politely': () => setTimeout(close, ms),
   'cut-open-connections': () => setTimeout(close, ms),
   ignore: () => {},
