@@ -1,6 +1,6 @@
 {
   "name": "lastorders",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stops your HTTP server the way a deploy does, with requests still arriving, and shows how many were lost and why.",
   "keywords": [
     "graceful-shutdown",

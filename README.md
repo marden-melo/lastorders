@@ -138,7 +138,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 
 ```json
 {
-  "lastorders": "0.1.0",
+  "lastorders": "0.2.0",
   "ok": false,
   "command": "node server.js",
   "url": "http://localhost:3000/",
