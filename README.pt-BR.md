@@ -89,6 +89,8 @@ npx lastorders -- docker run --rm -p 3000 my-image
 
 `-p 3000` é a porta dentro do container. O lastorders descobre a de fora e manda o sinal que a imagem pede. Ele põe uma etiqueta (label) nesse container para achá-lo depois, e roda `sh` e `cat` dentro dele para ver qual processo tem a porta. Não mexe em nenhum outro container.
 
+Ele recusa `docker compose` e os outros comandos que iniciam contêineres, porque não conseguiria parar o que eles criam. Se um script seu chama `docker run`, o lastorders não tem como ver, e o contêiner pode continuar rodando: escreva o `docker run` depois do `--`.
+
 Este é um mesmo servidor, que para bem, iniciado de seis formas. Medido com `node:24-slim` e no macOS:
 
 | Comando                        | No macOS                                | No container                                |
