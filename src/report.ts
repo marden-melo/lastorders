@@ -170,7 +170,7 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
   }
 
   const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
-  if (!all.some(({ outcome }) => outcome === 'answered') && !seen.runningAfterFirstLoss) {
+  if (!all.some(({ outcome }) => outcome === 'answered') && !ranAfterFirstLoss(seen)) {
     const cut = inProgress.lost ? ` It left ${plural(inProgress.lost)} in progress unanswered.` : ''
     const guess = fresh.lost
       ? ` How long requests go on arriving depends on your load balancer. The ${seen.windowMs / 1000} s of this test are a guess. Set yours with --window.`
@@ -227,17 +227,33 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
   return findings
 }
 
-function whatHappenedToNew(
-  { signal, runningAfterFirstLoss, exit }: Observation,
-  { how, firstLostAtMs }: Count,
-): string {
+/** Lost one after the other, these take half a second, much longer than a process takes to end. */
+const MANY = 5
+
+/**
+ * Whether the server went on running after it lost the first request. A process that is ending
+ * closes its port a little before it is gone, and on a busy computer that is noticed late. So the
+ * time in between proves nothing, and only what it did, or how many requests it lost, counts.
+ */
+function ranAfterFirstLoss(seen: Observation): boolean {
+  const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
+  const lost = all.filter(({ outcome }) => outcome !== 'answered')
+  const first = Math.min(...lost.map(({ endedAt }) => endedAt))
+  if (all.some(({ outcome, endedAt }) => outcome === 'answered' && endedAt > first)) return true
+  // docker run ends well after the server in it, so there the requests lost before that say nothing.
+  if (seen.container || !seen.exit) return !seen.exit
+  const { at } = seen.exit
+  return seen.fresh.filter((item) => lost.includes(item) && item.endedAt < at).length >= MANY
+}
+
+function whatHappenedToNew(seen: Observation, { how, firstLostAtMs }: Count): string {
+  const { signal, exit, container } = seen
   const when = `${seconds(firstLostAtMs!)} after ${signal}`
   if (how.error) return `The server answered with an error from ${when}.`
-  if (runningAfterFirstLoss) return 'The server stopped accepting connections before it ended.'
-  if (runningAfterFirstLoss === false) {
-    return `The server ended after ${seconds(exit!.at)}, and requests were still arriving.`
-  }
-  return `New requests were lost from ${when}.`
+  if (ranAfterFirstLoss(seen)) return 'The server stopped accepting connections before it ended.'
+  // From outside a container, only the end of all of it can be seen.
+  if (container) return `New requests were lost from ${when}.`
+  return `The server ended after ${seconds(exit!.at)}, and requests were still arriving.`
 }
 
 function stuck(seen: Observation): Finding {
