@@ -125,7 +125,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 | `--window <s>`        | Por quanto tempo ainda chegam requisições depois do sinal. Padrão: 3                                                    |
 | `--grace <s>`         | Quanto tempo o servidor tem para parar antes de ser morto. Padrão: 30                                                   |
 | `--signal <nome>`     | O que enviar. Padrão: `SIGTERM`, ou o `STOPSIGNAL` da imagem                                                            |
-| `--start-timeout <s>` | Quanto tempo o servidor tem para iniciar. Padrão: 30                                                                    |
+| `--start-timeout <s>` | Quanto tempo o servidor tem para iniciar e responder aos primeiros pedidos. Padrão: 30                                  |
 | `--logs`              | Mostra o que o servidor imprime                                                                                         |
 | `--json`              | Mostra o relatório em JSON                                                                                              |
 

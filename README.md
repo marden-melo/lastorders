@@ -125,7 +125,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 | `--window <s>`        | How long requests keep arriving after the signal. Default: 3                                                                 |
 | `--grace <s>`         | How long the server has to stop before it is killed. Default: 30                                                             |
 | `--signal <name>`     | What to send. Default: `SIGTERM`, or the `STOPSIGNAL` of the image                                                           |
-| `--start-timeout <s>` | How long the server has to start. Default: 30                                                                                |
+| `--start-timeout <s>` | How long the server has to start, and to answer the first requests. Default: 30                                              |
 | `--logs`              | Show what the server prints                                                                                                  |
 | `--json`              | Print the report as JSON                                                                                                     |
 
