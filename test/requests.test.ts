@@ -87,6 +87,17 @@ describe('what happens to the requests', together, () => {
     assert.match(seen.findings[0]!.title, /answered with an error/)
   })
 
+  test('a page that worked and is not found while leaving is a lost request', async () => {
+    const forgets = server('forget-the-pages', '1500')
+    const seen = await report([...WINDOW, '--', ...forgets])
+    assert.equal(seen.code, 1)
+    assert.deepEqual(ids(seen), ['new-requests-lost'])
+    assert.equal(seen.requests.newConnections.answered, 0)
+    // One that was never there did not get worse, even if the page in --slow works.
+    const args = ['--url', '/missing', '--slow', '/slow', '--', ...forgets]
+    assert.equal((await report([...WINDOW, ...args])).code, 0)
+  })
+
   test('connections that are cut when they are used again', async () => {
     const seen = await report([...WINDOW, '--', ...server('cut-open-connections', '1500')])
     assert.deepEqual(ids(seen), ['reused-connections-cut'])

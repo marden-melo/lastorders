@@ -14,7 +14,8 @@ export interface Target {
  * - `refused`: the connection was not accepted.
  * - `closed`: the connection was closed before any answer.
  * - `cut`: the answer had started and did not reach its end.
- * - `error`: the server answered with a status of 500 or more.
+ * - `error`: the server answered with a status of 500 or more, or of 400 or more when the page
+ *   worked before the signal.
  */
 export type Outcome = 'answered' | 'refused' | 'closed' | 'cut' | 'error'
 
@@ -83,6 +84,16 @@ export class Connection {
   close(): void {
     this.#agent.destroy()
   }
+}
+
+/**
+ * A page that worked and answers 404 or 401 after the signal was lost too. Not 429: that is the
+ * answer to too many requests, and these came from here.
+ */
+export function comparedWith(before: number, result: Result): Result {
+  const { outcome, status = 0 } = result
+  const broke = outcome === 'answered' && before < 400 && status >= 400 && status !== 429
+  return broke ? { ...result, outcome: 'error' } : result
 }
 
 /** A request on a connection of its own. */
