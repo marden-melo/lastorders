@@ -84,8 +84,31 @@ test('labels the container to find it later, and touches no other command', () =
   const [program, run, option, label, ...rest] = command
   assert.deepEqual([program, run, option, rest], ['docker', 'run', '--label', ['--rm', 'my-app']])
   assert.match(label!, /^lastorders=[\w-]{36}$/)
-  assert.equal(Container.from(['docker', 'compose', 'up']), undefined)
   assert.equal(Container.from(['node', 'run']), undefined)
+})
+
+test('finds docker run after the options of docker itself', () => {
+  for (const options of [
+    ['--log-level', 'error'],
+    ['--log-level=error', '-D'],
+    ['-c', 'run', '--tls'],
+  ]) {
+    const { command } = Container.from(['docker', ...options, 'container', 'run', 'my-app'])!
+    const label = command.indexOf('--label')
+    assert.deepEqual(command.slice(0, label), ['docker', ...options, 'container', 'run'])
+    assert.equal(command.at(-1), 'my-app')
+  }
+})
+
+test('refuses to start containers that it could not stop', () => {
+  for (const [command, name] of [
+    [['docker', 'compose', 'up'], /"docker compose"/],
+    [['/usr/bin/docker', '-c', 'x', 'start', '-a', 'web'], /"docker start"/],
+    [['docker-compose', 'up'], /"docker-compose"/],
+    [['docker'], /"docker"/],
+  ] as const) {
+    assert.throws(() => Container.from(command), name)
+  }
 })
 
 test('wraps text without breaking words', () => {

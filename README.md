@@ -89,6 +89,8 @@ npx lastorders -- docker run --rm -p 3000 my-image
 
 `-p 3000` is the port inside the container. lastorders finds the one outside and sends the signal that the image asks for. It adds a label to this container to find it later, and runs `sh` and `cat` in it to see which process has the port. It touches no other container.
 
+It refuses `docker compose` and the other commands that start containers, because it could not stop them. If a script of yours calls `docker run`, lastorders can't see that, and the container may stay behind: write the `docker run` after the `--`.
+
 This is one server that stops well, started in six ways. Measured with `node:24-slim` and on macOS:
 
 | Command                         | On macOS                          | In the container                             |
