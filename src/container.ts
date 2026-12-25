@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:os'
 import { basename } from 'node:path'
+import { performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { NotTested } from './errors.ts'
 import { hasNoHandler, parseProcNet } from './processes.ts'
@@ -21,6 +23,14 @@ const WITH_VALUE = new Set(
     '--network-cmd-path --network-config-dir --out --ssh --tmpdir --volumepath'
   ).split(' '),
 )
+
+/** A busy Docker can take many seconds to answer. */
+const STOP_MS = 30_000
+
+/** `unknown` when Docker did not answer, or did not do it, in time. */
+export type Stopped = 'not running' | 'killed' | 'unknown'
+
+const RUNNING = ['running', 'paused', 'restarting'].flatMap((is) => ['--filter', `status=${is}`])
 
 /** Where the command begins, after the options of docker itself. */
 function skipOptions(args: string[]): number {
@@ -129,28 +139,51 @@ export class Container {
     return hasNoHandler(await this.#ask('exec', 'cat', '/proc/1/status'), signal)
   }
 
-  /** Stops it, and removes it if it was interrupted before it had started. */
-  async stop(): Promise<void> {
-    await this.#ask('kill')
-    const created = await this.#find('--filter', 'status=created')
-    if (created) await this.#run(['rm', created])
+  /** Whether it exists already. After docker run is told to start one, it takes a while. */
+  async exists(): Promise<boolean> {
+    this.#id ||= (await this.#find()) ?? ''
+    return this.#id !== ''
+  }
+
+  /** Stops it, or removes it if it had not started. */
+  async stop(): Promise<Stopped> {
+    const end = performance.now() + STOP_MS
+    let stopped: Stopped = 'not running'
+    do {
+      const created = await this.#find('--filter', 'status=created')
+      const running = created || (await this.#find(...RUNNING))
+      if (running === '') return stopped
+      // No answer is not the same as no container. If it was never seen, there may be no Docker.
+      if (running === undefined && !this.#id) return stopped
+      // It can go from created to running in between, and then neither of the two works.
+      if (running) await this.#run(created ? ['rm', running] : ['kill', running])
+      if (running && !created) stopped = 'killed'
+      await sleep(100)
+    } while (performance.now() < end)
+    return 'unknown'
+  }
+
+  /** What to type to remove it by hand. */
+  get howToRemove(): string {
+    return `${this.#program} ${[...this.#options, 'rm', '-f', this.#id].join(' ')}`
   }
 
   /** What the program answers about the container, or nothing if it can't. */
   async #ask(question: string, ...rest: string[]): Promise<string> {
-    this.#id ||= await this.#find()
-    return this.#id ? this.#run([question, this.#id, ...rest]) : ''
+    this.#id ||= (await this.#find()) ?? ''
+    return (this.#id && (await this.#run([question, this.#id, ...rest]))) || ''
   }
 
-  async #find(...filters: string[]): Promise<string> {
+  /** Undefined when the program did not answer. */
+  async #find(...filters: string[]): Promise<string | undefined> {
     const label = `label=${this.#label}`
-    return (await this.#run(['ps', '--all', '--quiet', '--filter', label, ...filters])).trim()
+    return (await this.#run(['ps', '--all', '--quiet', '--filter', label, ...filters]))?.trim()
   }
 
-  #run(args: string[]): Promise<string> {
+  #run(args: string[]): Promise<string | undefined> {
     return execFileAsync(this.#program, [...this.#options, ...args], { timeout: 10_000 }).then(
       ({ stdout }) => stdout,
-      () => '',
+      () => undefined,
     )
   }
 }
