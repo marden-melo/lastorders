@@ -19,6 +19,9 @@ const server = http.createServer((request, response) => {
   if (pathname === '/slow-at-first') {
     return void setTimeout(() => response.end('ok'), visits++ < 2 ? 1000 : 0)
   }
+  if (pathname === '/slower-once') {
+    return void setTimeout(() => response.end('ok'), visits++ === 1 ? 2500 : 800)
+  }
   if (pathname === '/missing') return void response.writeHead(404).end()
   if (mode === 'broken') return void response.writeHead(500).end()
   if (mode === 'stream') return void response.write('and so on')
