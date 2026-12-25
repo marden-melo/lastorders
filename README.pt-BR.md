@@ -116,7 +116,7 @@ Um servidor que não trata o sinal também muda. No seu computador, o `SIGTERM` 
 | 1               | Requisições foram perdidas, ou o servidor não parou sozinho |
 | 2               | Não foi possível testar. O motivo é impresso                |
 
-O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow` aqui.
+O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow` aqui. O código de saída do seu servidor também não muda o resultado: se não for 0, uma nota avisa.
 
 ## Opções
 
