@@ -75,7 +75,7 @@ Algumas configurações param o tráfego antes, por exemplo com um `preStop` que
 
 Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not observed`. Se a página do `--slow` for mais rápida, o código de saída é 2, porque nada foi testado.
 
-Uma resposta com status 500 ou mais conta como perdida. Um 404 conta como respondida.
+Uma resposta com status 500 ou mais conta como perdida. Uma com 400 ou mais, menos 429, também conta, se a página funcionava antes do sinal. Um 404 de uma página que nunca existiu conta como respondida.
 
 Quando o primeiro processo de um container termina, o Linux mata os outros. O lastorders faz o mesmo quando o seu comando termina, então um servidor deixado para trás aparece como o que seria: uma perda. Se o seu comando também inicia um banco de dados, use um que você possa perder.
 
@@ -198,7 +198,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 
 - `ok` é `false` quando há `findings`, e `null` quando não foi possível testar. Nesse caso, os únicos outros campos são `lastorders`, `error` e `output`, com as últimas linhas do servidor.
 - `status` é o que a página respondeu antes do sinal.
-- `how` conta as requisições perdidas por tipo: `refused` (recusada), `closed` (conexão fechada antes de qualquer resposta), `cut` (cortada no meio da resposta) e `error` (status 500 ou mais).
+- `how` conta as requisições perdidas por tipo: `refused` (recusada), `closed` (conexão fechada antes de qualquer resposta), `cut` (cortada no meio da resposta) e `error` (status 500 ou mais, ou 400 ou mais em uma página que funcionava antes do sinal).
 - `findings[].id` é um destes: `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use-o em scripts, porque os textos podem mudar.
 - `process.server` aparece quando o processo que tem a porta não é o que recebeu o sinal.
 - `notes` são avisos úteis. Não mudam o `ok`.

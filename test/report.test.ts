@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { makeReport } from '../src/report.ts'
 import type { Observation } from '../src/run.ts'
+import { comparedWith } from '../src/traffic.ts'
 import type { Outcome, Result } from '../src/traffic.ts'
 
 const at = (endedAt: number, outcome: Outcome = 'answered', status = 200): Result => ({
@@ -54,6 +55,16 @@ test('a server that answers or stays after its port closed was still running', (
     cause({ fresh: refused(50, 150), exit: { at: 20, code: 0, signal: null } }).id,
     'ended-at-once',
   )
+})
+
+test('a page got worse only if it worked before, and not because of too many requests', () => {
+  const now = (before: number, status: number) =>
+    comparedWith(before, at(100, 'answered', status)).outcome
+  assert.equal(now(200, 404), 'error')
+  assert.equal(now(302, 401), 'error')
+  assert.equal(now(200, 302), 'answered')
+  assert.equal(now(404, 404), 'answered')
+  assert.equal(now(200, 429), 'answered')
 })
 
 test('the end of docker run says nothing about when the server in it ended', () => {
