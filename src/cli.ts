@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util'
 import { readSignal } from './container.ts'
 import { NotTested, UsageError } from './errors.ts'
-import { readUrl } from './find.ts'
+import { readPath, readUrl } from './find.ts'
 import { formatReport } from './format.ts'
 import { makeReport } from './report.ts'
 import { observe } from './run.ts'
@@ -103,7 +103,7 @@ function readOptions(own: string[], command: string[]): Options {
   const options: Options = {
     command,
     url: readUrl(values.url ?? '/'),
-    slow: values.slow,
+    slow: values.slow === undefined ? undefined : readPath(values.slow),
     signal,
     windowMs: milliseconds('window', 3),
     graceMs: milliseconds('grace', 30),
@@ -149,6 +149,7 @@ async function main(own: string[], command: string[], json: boolean): Promise<nu
     ['SIGINT', 130],
     ['SIGTERM', 143],
     ['SIGHUP', 129],
+    ['SIGQUIT', 131],
   ] as const) {
     process.on(signal, () => {
       // People press Ctrl+C again when nothing happens. The server still has to be stopped.
