@@ -22,10 +22,21 @@ const server = http.createServer((request, response) => {
   if (pathname === '/slower-once') {
     return void setTimeout(() => response.end('ok'), visits++ === 1 ? 2500 : 800)
   }
+  if (pathname === '/no-length') {
+    // As the servers that only speak HTTP/1.0: the end of the connection is the end of the answer.
+    response.useChunkedEncodingByDefault = false
+    response.setHeader('Connection', 'close')
+    const more = searchParams.has('changes') ? visits++ : Number(searchParams.get('more') ?? 0)
+    response.write('half'.padEnd(10 + more))
+    return void setTimeout(() => response.end('the other half'), 600)
+  }
   if (pathname === '/missing') return void response.writeHead(404).end()
   if (mode === 'broken') return void response.writeHead(500).end()
   if (mode === 'stream') return void response.write('and so on')
   if (mode === 'crash-on-request') process.exit(3)
+  if (mode === 'late-pages' && (leaving || visits++ === 0)) {
+    return void response.writeHead(404).end()
+  }
   if (leaving && mode === 'refuse-politely') return void response.writeHead(503).end()
   if (leaving && mode === 'forget-the-pages') return void response.writeHead(404).end()
   if (leaving && mode === 'cut-open-connections' && old.has(request.socket)) {
@@ -71,6 +82,7 @@ const onSignal: Record<string, () => void> = {
     }),
   'no-keep-alive': () => setTimeout(close, ms),
   'forget-the-pages': () => setTimeout(close, ms),
+  'late-pages': () => setTimeout(close, ms),
   'refuse-politely': () => setTimeout(close, ms),
   'cut-open-connections': () => setTimeout(close, ms),
   ignore: () => {},

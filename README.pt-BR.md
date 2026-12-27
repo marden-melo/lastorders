@@ -77,6 +77,8 @@ Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria nã
 
 Uma resposta com status 500 ou mais conta como perdida. Uma com 400 ou mais, menos 429, também conta, se a página funcionava antes do sinal. Um 404 de uma página que nunca existiu conta como respondida.
 
+Uma resposta sem `Content-Length` que termina quando a conexão fecha, como no HTTP/1.0, parece completa mesmo se foi cortada. Se a página sempre teve o mesmo tamanho antes do sinal, uma resposta menor conta como perdida. Se não, uma nota avisa que não há como saber.
+
 Quando o primeiro processo de um container termina, o Linux mata os outros. O lastorders faz o mesmo quando o seu comando termina, então um servidor deixado para trás aparece como o que seria: uma perda. Se o seu comando também inicia um banco de dados, use um que você possa perder.
 
 ## Teste a imagem, não só o comando
