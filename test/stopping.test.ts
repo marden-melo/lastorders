@@ -124,13 +124,21 @@ describe('how the process stops', together, () => {
     assert.equal(await interruptWithFakeDocker(t, 0, 6), false)
   })
 
-  test('kills the server when lastorders itself is told to stop', async () => {
-    const child = start(['--logs', '--window', '20', '--', ...server(...DRAIN)], { TEST_PID: '1' })
-    const [text] = (await once(child.stderr, 'data')) as [Buffer]
-    child.kill('SIGTERM')
-    assert.equal((await finish(child)).code, 143)
-    assert.equal(isRunning(Number(/pid (\d+)/.exec(text.toString())![1])), false)
-  })
+  for (const [signal, expected] of [
+    ['SIGTERM', 143],
+    ['SIGQUIT', 131],
+  ] as const) {
+    test(`kills the server when lastorders itself gets ${signal}`, async (t) => {
+      const args = ['--logs', '--window', '20', '--', ...server(...DRAIN)]
+      const child = start(args, { TEST_PID: '1' })
+      const [text] = (await once(child.stderr, 'data')) as [Buffer]
+      const pid = Number(/pid (\d+)/.exec(text.toString())![1])
+      t.after(() => isRunning(pid) && process.kill(pid, 'SIGKILL'))
+      child.kill(signal)
+      assert.equal((await finish(child)).code, expected)
+      assert.equal(isRunning(pid), false)
+    })
+  }
 
   test('other processes are left alone', async (t) => {
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])

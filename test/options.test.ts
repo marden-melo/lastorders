@@ -44,6 +44,14 @@ describe('the command line', () => {
     },
   )
 
+  test('a path with accents is sent as a browser does', { skip: windows }, async () => {
+    const paths = ['--url', '/relatório–2026?q=é', '--slow', '/slow?q=ação']
+    const seen = await report([...WINDOW, ...paths, '--', ...server(...DRAIN)])
+    assert.equal(seen.status, 200)
+    assert.match(seen.url, /\/relat%C3%B3rio%E2%80%932026\?q=%C3%A9$/)
+    assert.equal(seen.requests.inProgress.answered, 5)
+  })
+
   test('--help and --version', async () => {
     assert.match((await lastorders(['--help'])).stdout, /lastorders -- node server\.js/)
     assert.match((await lastorders(['--version'])).stdout, /^\d+\.\d+\.\d+\n$/)

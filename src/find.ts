@@ -19,8 +19,14 @@ export interface Place {
 /** What to write in --url: an address, or only a path. */
 export type Where = URL | string
 
+/** Written as it has to be sent, so that `/relatório` works as in a browser. */
+export function readPath(text: string): string {
+  const { pathname, search } = new URL(`http://localhost${text}`)
+  return pathname + search
+}
+
 export function readUrl(text: string): Where {
-  if (text.startsWith('/')) return text
+  if (text.startsWith('/')) return readPath(text)
   const address = /^:?\d+$/.test(text) ? `localhost:${text.replace(':', '')}` : text
   const url = URL.parse(/^[a-z]+:\/\//i.test(address) ? address : `http://${address}`)
   if (!url)
