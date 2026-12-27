@@ -30,6 +30,7 @@ const see = (seen: Partial<Observation>): Observation => ({
   server: undefined,
   serverLeftRunning: false,
   exit: { at: 700, code: 0, signal: null },
+  sizeUnknown: false,
   atTheEnd: undefined,
   ...seen,
 })

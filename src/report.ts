@@ -112,7 +112,12 @@ export function makeReport(seen: Observation): Report {
       exitSignal: exit?.signal ?? null,
     },
     findings,
-    notes: takeNotes(seen, findings),
+    notes: [
+      ...(seen.sizeUnknown
+        ? ['some answers do not say how long they are, so one that was cut can look complete.']
+        : []),
+      ...takeNotes(seen, findings),
+    ],
   }
 }
 

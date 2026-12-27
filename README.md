@@ -77,6 +77,8 @@ A page has to take at least 200 ms to be caught halfway. Most don't, so say whic
 
 An answer with status 500 or more counts as lost. So does one of 400 or more, except 429, from a page that worked before the signal. A 404 from a page that was never there counts as answered.
 
+An answer with no `Content-Length` that ends when the connection closes, as in HTTP/1.0, looks complete even if it was cut. If the page always had the same size before the signal, a shorter answer counts as lost. If not, a note says that there is no way to tell.
+
 When the first process of a container ends, Linux kills the others. lastorders does the same when your command ends, so a server that was left running shows up as what it would be: a loss. If your command also starts a database, use one that you can lose.
 
 ## Test the image, not only the command

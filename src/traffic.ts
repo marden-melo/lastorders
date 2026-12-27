@@ -22,6 +22,8 @@ export type Outcome = 'answered' | 'refused' | 'closed' | 'cut' | 'error'
 export interface Result {
   outcome: Outcome
   status?: number
+  /** Of an answer that does not say how long it is. It looks complete even if it was cut. */
+  size?: number
   startedAt: number
   endedAt: number
 }
@@ -50,13 +52,14 @@ export class Connection {
     const startedAt = performance.now()
     this.#lastOutcome = 'waiting'
     return new Promise((resolve) => {
-      const finish = (outcome: Outcome, status?: number) => {
+      const finish = (outcome: Outcome, status?: number, size?: number) => {
         this.#lastOutcome = outcome
         resolve({
           outcome,
           startedAt,
           endedAt: performance.now(),
           ...(status === undefined ? {} : { status }),
+          ...(size === undefined ? {} : { size }),
         })
       }
       const request = http.get({
@@ -68,11 +71,15 @@ export class Connection {
       })
       request.on('response', (response) => {
         const status = response.statusCode!
-        response.resume()
+        const { 'content-length': length, 'transfer-encoding': encoding } = response.headers
+        const saysLength = length !== undefined || encoding !== undefined
+        let size = 0
+        response.on('data', (chunk: Buffer) => (size += chunk.length))
         response.on('error', () => finish('cut', status))
         // Later than the end, so that the connection is already back in the agent.
         response.on('close', () => {
-          finish(!response.complete ? 'cut' : status >= 500 ? 'error' : 'answered', status)
+          const outcome = !response.complete ? 'cut' : status >= 500 ? 'error' : 'answered'
+          finish(outcome, status, saysLength ? undefined : size)
         })
       })
       request.on('error', (error: NodeJS.ErrnoException) => {
@@ -86,12 +93,21 @@ export class Connection {
   }
 }
 
+/** The size of a page, if all of these answers had the same. One alone does not show that. */
+export function sizeOf([first, ...others]: Result[]): number | undefined {
+  const isSame = others.length > 0 && others.every(({ size }) => size === first?.size)
+  return isSame ? first?.size : undefined
+}
+
 /**
  * A page that worked and answers 404 or 401 after the signal was lost too. Not 429: that is the
- * answer to too many requests, and these came from here.
+ * answer to too many requests, and these came from here. `size` is the usual one of the page.
  */
-export function comparedWith(before: number, result: Result): Result {
+export function comparedWith(before: number, result: Result, size = 0): Result {
   const { outcome, status = 0 } = result
+  if (outcome === 'answered' && result.size !== undefined && result.size < size) {
+    return { ...result, outcome: 'cut' }
+  }
   const broke = outcome === 'answered' && before < 400 && status >= 400 && status !== 429
   return broke ? { ...result, outcome: 'error' } : result
 }

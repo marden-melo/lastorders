@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { DRAIN, ids, report, server, together, WINDOW } from './helpers.ts'
+import { DRAIN, freePort, ids, report, server, together, WINDOW } from './helpers.ts'
 
 describe('what happens to the requests', together, () => {
   test('a server that keeps answering, then waits, loses nothing', async () => {
@@ -96,6 +96,33 @@ describe('what happens to the requests', together, () => {
     // One that was never there did not get worse, even if the page in --slow works.
     const args = ['--url', '/missing', '--slow', '/slow', '--', ...forgets]
     assert.equal((await report([...WINDOW, ...args])).code, 0)
+  })
+
+  test('a page that was only missing while the server started did work', async () => {
+    const port = String(await freePort())
+    const url = ['--url', `http://127.0.0.1:${port}/`]
+    const args = [...WINDOW, ...url, '--', ...server('late-pages', '1500')]
+    const seen = await report(args, { TEST_PORT: port })
+    assert.equal(seen.status, 200)
+    assert.equal(seen.code, 1)
+    assert.equal(seen.requests.newConnections.answered, 0)
+  })
+
+  test('an answer without a length that was cut is a lost request', async () => {
+    const args = ['--window', '0', '--slow', '/no-length', '--']
+    const cut = await report([...args, ...server('exit-now')])
+    assert.equal(cut.code, 1)
+    assert.deepEqual(cut.requests.inProgress.how, { cut: 5 })
+    const whole = await report([...args, ...server('close')])
+    assert.equal(whole.code, 0)
+    assert.deepEqual(whole.notes, [])
+  })
+
+  test('says when it cannot tell if an answer was cut', async () => {
+    const pages = ['--url', '/no-length?more=50', '--slow', '/no-length?changes']
+    const seen = await report(['--window', '0', ...pages, '--', ...server('exit-now')])
+    assert.equal(seen.requests.inProgress.lost, 0)
+    assert.match(seen.notes.join(), /do not say how long they are/)
   })
 
   test('connections that are cut when they are used again', async () => {

@@ -7,7 +7,7 @@ import type { Where } from './find.ts'
 import type { ProcessName } from './processes.ts'
 import { Server } from './server.ts'
 import type { Exit } from './server.ts'
-import { comparedWith, Connection, getOnce } from './traffic.ts'
+import { comparedWith, Connection, getOnce, sizeOf } from './traffic.ts'
 import type { Result, Target } from './traffic.ts'
 
 const CONNECTIONS = 5
@@ -51,6 +51,8 @@ export interface Observation {
   serverLeftRunning: boolean
   /** Undefined if it had to be killed. */
   exit: Exit | undefined
+  /** Some answers do not say how long they are, and nothing showed if they were cut. */
+  sizeUnknown: boolean
   /** When it had to be killed. */
   atTheEnd:
     | {
@@ -84,16 +86,7 @@ export async function observe(
     await server.started
     const { target, status } = await waitForServer(server, place, options.startTimeoutMs)
     server.ready = true
-    const seen = await stopWithTraffic(
-      server,
-      target,
-      status,
-      place.path,
-      connections,
-      options,
-      onWait,
-    )
-    return { ...seen, status }
+    return await stopWithTraffic(server, target, status, place.path, connections, options, onWait)
   } finally {
     for (const connection of connections) connection.close()
     await server.stop()
@@ -103,16 +96,16 @@ export async function observe(
 async function stopWithTraffic(
   server: Server,
   target: Target,
-  status: number,
+  firstStatus: number,
   path: string,
   connections: Connection[],
   options: Options,
   onWait: (ms: number) => void,
-): Promise<Omit<Observation, 'status'>> {
+): Promise<Observation> {
   const { windowMs, graceMs } = options
   const signal = options.signal ?? (await stopSignalOf(server))
   const slowPath = options.slow ?? path
-  const takesMs = await measure(server, target, slowPath, options)
+  const { takesMs, slowSize } = await measure(server, target, slowPath, options)
   if (options.slow !== undefined && takesMs < SLOW_ENOUGH_MS) {
     throw new NotTested(
       `${slowPath} answers in ${Math.ceil(takesMs)} ms, and --slow needs a page that takes at ` +
@@ -124,7 +117,9 @@ async function stopWithTraffic(
   const { main } = server
   const inside = await server.container?.processes(target.port)
 
-  await openAll(connections, target, path, options.startTimeoutMs)
+  const opened = await openAll(connections, target, path, options.startTimeoutMs)
+  // The first answer can be a 404 of a server that was still starting.
+  const status = opened.find((item) => item.status! < 400)?.status ?? firstStatus
   const pool = connections.filter((connection) => connection.idle)
 
   const halfway: Promise<Result>[] = []
@@ -188,22 +183,34 @@ async function stopWithTraffic(
     startedAt: result.startedAt - signalledAt,
     endedAt: result.endedAt - signalledAt,
   })
-  const collect = async (requests: Promise<Result>[], before = status) =>
-    (await Promise.all(requests)).map((result) => relative(comparedWith(before, result)))
+  let sizeUnknown = false
+  const collect = async (requests: Promise<Result>[], before: number, size?: number) => {
+    const results = await Promise.all(requests)
+    sizeUnknown ||=
+      size === undefined &&
+      results.some((item) => item.outcome === 'answered' && item.size !== undefined)
+    return results.map((result) => relative(comparedWith(before, result, size)))
+  }
   // The page in --slow has to work, or the test would have ended before.
   const slowStatus = options.slow === undefined ? status : 200
-  const inProgress = (await collect(halfway, slowStatus)).filter(({ endedAt }) => endedAt >= 0)
+  const inProgress = (await collect(halfway, slowStatus, slowSize)).filter(
+    ({ endedAt }) => endedAt >= 0,
+  )
   if (options.slow !== undefined && !inProgress.length) {
     throw new NotTested(
       `${slowPath} took ${Math.ceil(takesMs)} ms at first, but the next answers came before the ` +
         'signal. Choose a page that always takes about the same time.',
     )
   }
+  const size = sizeOf(opened)
+  const reusedResults = await collect(reused, status, size)
+  const freshResults = await collect(fresh, status, size)
   const command = options.command.join(' ')
   const root = inside?.first ?? { pid: server.pid, command }
   const serving = inside?.main ?? main
   return {
     command,
+    status,
     url: `http://${target.host}${path}`,
     signal,
     windowMs,
@@ -211,9 +218,9 @@ async function stopWithTraffic(
     container: server.container !== undefined,
     inProgress,
     slowPage: { path: slowPath, takesMs },
-    reused: await collect(reused),
+    reused: reusedResults,
     connections: { open: pool.length, closedByServer },
-    fresh: await collect(fresh),
+    fresh: freshResults,
     root,
     server:
       serving && serving.pid !== root.pid
@@ -221,6 +228,7 @@ async function stopWithTraffic(
         : undefined,
     serverLeftRunning: server.leftRunning,
     exit: exit && { ...exit, at: exit.at - signalledAt },
+    sizeUnknown,
     atTheEnd,
   }
 }
@@ -240,14 +248,18 @@ async function openAll(
   target: Target,
   path: string,
   timeout: number,
-): Promise<void> {
+): Promise<Result[]> {
   let waiting = connections.length
-  const all = connections.map((connection) => connection.get(target, path).then(() => waiting--))
+  const all = connections.map(async (connection) => {
+    const result = await connection.get(target, path)
+    waiting--
+    return result
+  })
   const timer = new AbortController()
-  const late = sleep(timeout, true, { signal: timer.signal }).catch(() => false)
-  const isLate = await Promise.race([Promise.all(all).then(() => false), late])
+  const late = sleep(timeout, undefined, { signal: timer.signal }).catch(() => undefined)
+  const results = await Promise.race([Promise.all(all), late])
   timer.abort()
-  if (!isLate) return
+  if (results) return results
   const answered = connections.length - waiting
   throw new NotTested(
     `The server answered ${answered} of ${connections.length} connections opened at the same ` +
@@ -259,16 +271,20 @@ async function openAll(
 /**
  * How long the page takes. The shorter of two times, because the first one can include a slow start,
  * and either can be late on a busy computer. The signal has to go out before the page answers.
+ * Also its size, if it was the same in both.
  */
 async function measure(
   server: Server,
   target: Target,
   path: string,
   { slow, startTimeoutMs }: Options,
-): Promise<number> {
+): Promise<{ takesMs: number; slowSize: number | undefined }> {
   let takes = Infinity
+  const results: Result[] = []
   for (let i = 0; i < 2; i++) {
-    const { outcome, status, startedAt, endedAt } = await getOnce(target, path, startTimeoutMs)
+    const result = await getOnce(target, path, startTimeoutMs)
+    const { outcome, status, startedAt, endedAt } = result
+    results.push(result)
     takes = Math.min(takes, endedAt - startedAt)
     if (slow !== undefined && status !== undefined && status >= 400) {
       throw new NotTested(`The page in --slow, ${path}, answered ${status}. Use one that works.`)
@@ -280,5 +296,5 @@ async function measure(
     }
     if (takes > 5000) break
   }
-  return takes
+  return { takesMs: takes, slowSize: sizeOf(results) }
 }
