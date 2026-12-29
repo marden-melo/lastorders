@@ -210,6 +210,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 ## O que ele não verifica
 
 - **Só HTTP/1.1, sem TLS.** Nada de HTTP/2, WebSocket ou gRPC, e nenhuma página que exija login: ele envia requisições GET simples, sem opção de cabeçalhos.
+- **Clientes que nunca param de usar uma conexão.** Eles podem manter um servidor ligado para sempre, e isso acontece com o Next.js e o React Router. [Testei cinco servidores](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.pt-BR.md) e escrevi como corrigir.
 - **O que o seu código faz além de responder**, como tarefas, filas e transações no banco.
 - **O seu balanceador de carga real.** 3 segundos é um palpite. Quanto o seu demora depende de como foi configurado. Alguns, [como o nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream), tentam outro servidor quando a conexão é recusada, e aí ninguém vê erro.
 - **Tráfego pesado.** São cerca de 20 requisições por segundo. Um servidor que para bem com 20 pode falhar com milhares.

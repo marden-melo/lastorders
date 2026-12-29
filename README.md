@@ -210,6 +210,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 ## What it does not check
 
 - **Only HTTP/1.1, without TLS.** No HTTP/2, WebSocket or gRPC, and no page that needs a login: it sends plain GET requests, with no way to add headers.
+- **Clients that never stop using a connection.** They can keep a server running for ever, and it happens with Next.js and React Router. [I tested five servers](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.md) and wrote how to fix it.
 - **What your code does besides answering**, such as jobs, queues and database transactions.
 - **Your real load balancer.** 3 seconds is a guess. How long yours takes depends on how it is set up. Some, [such as nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream), try another server when a connection is refused, and then nobody sees an error.
 - **Heavy traffic.** It makes about 20 requests per second. A server that stops well with 20 can fail with thousands.
