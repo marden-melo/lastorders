@@ -16,6 +16,7 @@ describe('the command line', () => {
     [['--signal', 'STOP IT', '--', 'node'], /There is no signal STOP IT/],
     [['--url', 'https://localhost', '--', 'node'], /only speaks http/],
     [['--windows', '--', 'node'], /There is no --windows/],
+    [['--busy', '--', 'node'], /--busy needs --slow too/],
   ] as const) {
     test(args.join(' '), async () => {
       const { code, stderr } = await lastorders([...args])

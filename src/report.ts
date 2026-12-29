@@ -1,5 +1,5 @@
 import type { ProcessName } from './processes.ts'
-import { SLOW_ENOUGH_MS } from './run.ts'
+import { BUSY, SLOW_ENOUGH_MS } from './run.ts'
 import type { Observation } from './run.ts'
 import type { Outcome, Result } from './traffic.ts'
 import { version } from './version.ts'
@@ -23,6 +23,7 @@ export interface Finding {
     | 'in-progress-cut'
     | 'new-requests-lost'
     | 'reused-connections-cut'
+    | 'busy-connections-cut'
   title: string
   detail: string
   fix: string
@@ -44,6 +45,8 @@ export interface Report {
     inProgress: Count & { notObserved: string | null }
     reusedConnections: Count & { notObserved: string | null; closedByServer: number }
     newConnections: Count & { notObserved: string | null }
+    /** Only with `--busy`. */
+    busyConnections: (Count & { closedByServer: number }) | null
   }
   process: {
     pid: number
@@ -80,8 +83,9 @@ export function makeReport(seen: Observation): Report {
   const inProgress = count(seen.inProgress)
   const reused = count(seen.reused)
   const fresh = count(seen.fresh)
+  const busy = count(seen.busy?.requests ?? [])
   const noWindow = windowMs === 0 ? 'the traffic had already stopped (--window 0)' : null
-  const findings = findCauses(seen, inProgress, reused, fresh)
+  const findings = findCauses(seen, inProgress, reused, fresh, busy)
   return {
     lastorders: version,
     ok: findings.length === 0,
@@ -101,6 +105,7 @@ export function makeReport(seen: Observation): Report {
         closedByServer: connections.closedByServer,
       },
       newConnections: { ...fresh, notObserved: noWindow },
+      busyConnections: seen.busy ? { ...busy, closedByServer: seen.busy.closedByServer } : null,
     },
     process: {
       pid: seen.root.pid,
@@ -142,7 +147,13 @@ const leaveInOrder = ({ signal, windowMs }: Observation) =>
   `handle ${signal}. ${windowMs ? 'Keep answering for a few seconds, then stop' : 'Stop'} ` +
   'accepting connections, wait for the open requests and exit.'
 
-function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: Count): Finding[] {
+function findCauses(
+  seen: Observation,
+  inProgress: Count,
+  reused: Count,
+  fresh: Count,
+  busy: Count,
+): Finding[] {
   const { signal, exit, root, server, container } = seen
   if (!exit) return [stuck(seen)]
   if (seen.serverLeftRunning && server) {
@@ -158,7 +169,7 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
       },
     ]
   }
-  const lost = inProgress.lost + reused.lost + fresh.lost
+  const lost = inProgress.lost + reused.lost + fresh.lost + busy.lost
   if (!lost) return []
   if (container && server) {
     return [
@@ -174,9 +185,10 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
     ]
   }
 
-  const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
+  const all = allOf(seen)
   if (!all.some(({ outcome }) => outcome === 'answered') && !ranAfterFirstLoss(seen)) {
-    const cut = inProgress.lost ? ` It left ${plural(inProgress.lost)} in progress unanswered.` : ''
+    const halfway = inProgress.lost + busy.lost
+    const cut = halfway ? ` It left ${plural(halfway)} in progress unanswered.` : ''
     const guess = fresh.lost
       ? ` How long requests go on arriving depends on your load balancer. The ${seen.windowMs / 1000} s of this test are a guess. Set yours with --window.`
       : ''
@@ -229,8 +241,38 @@ function findCauses(seen: Observation, inProgress: Count, reused: Count, fresh: 
       fix: 'answer these requests with the header "Connection: close" while the server is leaving.',
     })
   }
+  // If other requests were lost in the same way, the cause is that one.
+  if (busy.how.error && !fresh.how.error) {
+    findings.push({
+      id: 'busy-connections-cut',
+      title: `${plural(busy.how.error)} on busy connections got an error as the answer.`,
+      detail:
+        'They came on connections that were already open, the first one lost ' +
+        `${seconds(busy.firstLostAtMs!)} after ${signal}.`,
+      fix: 'answer these requests as usual, with the header "Connection: close", so that the client knows it is the last one.',
+    })
+  } else if (busy.lost && !busy.how.error && !cut) {
+    findings.push({
+      id: 'busy-connections-cut',
+      title: `${plural(busy.lost)} on busy connections did not get an answer.`,
+      detail:
+        `Clients were still using ${busy.lost === 1 ? 'a connection' : 'their connections'} when ` +
+        `the process ended, ${seconds(exit.at)} after ${signal}.`,
+      fix: SAY_CLOSE,
+    })
+  }
   return findings
 }
+
+const SAY_CLOSE =
+  'answer every request with the header "Connection: close" once the server is leaving.'
+
+const allOf = ({ inProgress, reused, fresh, busy }: Observation) => [
+  ...inProgress,
+  ...reused,
+  ...fresh,
+  ...(busy?.requests ?? []),
+]
 
 /** Lost one after the other, these take half a second, much longer than a process takes to end. */
 const MANY = 5
@@ -241,7 +283,7 @@ const MANY = 5
  * time in between proves nothing, and only what it did, or how many requests it lost, counts.
  */
 function ranAfterFirstLoss(seen: Observation): boolean {
-  const all = [...seen.inProgress, ...seen.reused, ...seen.fresh]
+  const all = allOf(seen)
   const lost = all.filter(({ outcome }) => outcome !== 'answered')
   const first = Math.min(...lost.map(({ endedAt }) => endedAt))
   if (all.some(({ outcome, endedAt }) => outcome === 'answered' && endedAt > first)) return true
@@ -263,7 +305,7 @@ function whatHappenedToNew(seen: Observation, { how, firstLostAtMs }: Count): st
 
 function stuck(seen: Observation): Finding {
   const { signal, graceMs, server, root } = seen
-  const { listening, endedAfterIdleMs, ignoresSignal } = seen.atTheEnd!
+  const { listening, endedAfterIdleMs, endedAfterBusyMs, ignoresSignal } = seen.atTheEnd!
   const finding = (detail: string, fix: string): Finding => ({
     id: 'killed-at-grace-period',
     title: `The process was still running ${graceMs / 1000} s after ${signal}, so it was killed.`,
@@ -279,6 +321,13 @@ function stuck(seen: Observation): Finding {
         `load balancer does. When lastorders closed them, it ended after ${seconds(endedAfterIdleMs)}. ` +
         'Most likely it was waiting for them.',
       'close the idle connections when you stop. In Node.js, server.closeIdleConnections().',
+    )
+  }
+  if (endedAfterBusyMs !== undefined) {
+    return finding(
+      `It had closed its port, but ${BUSY} clients went on using the connections that they already ` +
+        `had. When they stopped, it ended after ${seconds(endedAfterBusyMs)}.`,
+      SAY_CLOSE,
     )
   }
   if (ignoresSignal) {

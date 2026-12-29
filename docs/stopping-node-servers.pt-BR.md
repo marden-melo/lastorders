@@ -84,12 +84,12 @@ Uma conexão de banco aberta mantém o Node.js rodando mesmo depois do último p
 
 ## Teste o seu
 
-Para o teste 1 eu uso o [lastorders](https://github.com/marden-melo/lastorders), uma ferramenta gratuita que eu escrevi e que funciona com qualquer linguagem:
+Eu uso o [lastorders](https://github.com/marden-melo/lastorders), uma ferramenta gratuita que eu escrevi e que funciona com qualquer linguagem:
 
 ```sh
-npx lastorders --slow /relatorio -- node server.js
+npx lastorders --busy --slow /relatorio -- node server.js
 ```
 
-`--slow` é uma página sua que leva 200 ms ou mais. Ele ainda não faz o teste 2.
+`--slow` é uma página sua que leva 200 ms ou mais. `--busy` acrescenta o teste 2, a partir da versão 0.3.0.
 
 Medi no macOS com Node.js 24.21, numa página que leva 2 segundos. Se você tiver um resultado diferente, quero ver.

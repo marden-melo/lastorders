@@ -84,12 +84,12 @@ An open database connection keeps Node.js running even after the last request. R
 
 ## Test yours
 
-For test 1 I use [lastorders](https://github.com/marden-melo/lastorders), a free tool that I wrote and that works with any language:
+I use [lastorders](https://github.com/marden-melo/lastorders), a free tool that I wrote and that works with any language:
 
 ```sh
-npx lastorders --slow /report -- node server.js
+npx lastorders --busy --slow /report -- node server.js
 ```
 
-`--slow` is a page of yours that takes 200 ms or more. It does not do test 2 yet.
+`--slow` is a page of yours that takes 200 ms or more. `--busy` adds test 2, since version 0.3.0.
 
 I measured on macOS with Node.js 24.21, on a page that takes 2 seconds. If you get a different result, I would like to see it.

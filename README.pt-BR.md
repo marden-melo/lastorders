@@ -41,7 +41,10 @@ Ou seja: 30 de 35 requisições perdidas, porque o servidor fechou a porta enqua
 
 ```js
 process.on('SIGTERM', () => {
-  setTimeout(() => server.close(() => process.exit()), 5000)
+  setTimeout(() => {
+    server.prependListener('request', (req, res) => res.setHeader('Connection', 'close'))
+    server.close(() => process.exit())
+  }, 5000)
 })
 ```
 
@@ -58,6 +61,8 @@ O nome vem dos pubs ingleses. "Last orders" é o aviso de que o bar vai fechar: 
 
 Os 5 segundos existem para durar mais que os 3 do teste. Em produção, espere pelo tempo que a sua plataforma continua mandando requisições.
 
+O cabeçalho avisa cada cliente que a conexão acabou. Sem ele, um que nunca para de mandar requisições pode manter o servidor ligado até ele ser morto. O `--busy` testa isso.
+
 ## Por que ainda chegam requisições depois do sinal
 
 No Kubernetes, o sinal e a saída do balanceador de carga [começam ao mesmo tempo](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). Um não espera o outro, então algumas requisições ainda são enviadas a um servidor que já recebeu o sinal. `--window` é por quanto tempo isso dura aqui, e os 3 segundos são um palpite: uma conexão recusada só é uma perda se o seu balanceador ainda mandar uma.
@@ -71,6 +76,7 @@ Algumas configurações param o tráfego antes, por exemplo com um `preStop` que
 | `In progress`      | As requisições que estavam no meio quando o sinal chegou recebem resposta?                                                             |
 | `Open connections` | Um balanceador reaproveita conexões. As requisições nelas são respondidas ou cortadas? Se a conexão foi fechada antes, não há problema |
 | `New connections`  | As requisições que chegam depois do sinal são respondidas?                                                                             |
+| `Busy connections` | Só com `--busy`. O servidor se livra de 2 clientes que mandam uma requisição atrás da outra?                                           |
 | `Process`          | O processo parou sozinho, quando e com qual código de saída? Ou foi preciso matá-lo?                                                   |
 
 Uma página precisa levar pelo menos 200 ms para ser pega no meio. A maioria não leva, então diga qual leva com `--slow`. Sem isso, a linha mostra `not observed`. Se a página do `--slow` for mais rápida, o código de saída é 2, porque nada foi testado.
@@ -125,6 +131,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 | Opção                 |                                                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `--slow <caminho>`    | Uma página que leve 200 ms ou mais, para testar requisições em andamento                                                |
+| `--busy`              | Também mantém 2 conexões em uso até o servidor fechá-las, como faz um proxy com tráfego constante. Precisa de `--slow`  |
 | `--url <url>`         | A página a usar, como `/products` ou `http://localhost:4000/products`. Sem ela, o lastorders descobre a porta e usa `/` |
 | `--window <s>`        | Por quanto tempo ainda chegam requisições depois do sinal. Padrão: 3                                                    |
 | `--grace <s>`         | Quanto tempo o servidor tem para parar antes de ser morto. Padrão: 30                                                   |
@@ -140,7 +147,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 
 ```json
 {
-  "lastorders": "0.2.0",
+  "lastorders": "0.3.0",
   "ok": false,
   "command": "node server.js",
   "url": "http://localhost:3000/",
@@ -175,7 +182,8 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
       },
       "firstLostAtMs": 51,
       "notObserved": null
-    }
+    },
+    "busyConnections": null
   },
   "process": {
     "pid": 16161,
@@ -201,7 +209,8 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 - `ok` é `false` quando há `findings`, e `null` quando não foi possível testar. Nesse caso, os únicos outros campos são `lastorders`, `error` e `output`, com as últimas linhas do servidor.
 - `status` é o que a página respondeu antes do sinal.
 - `how` conta as requisições perdidas por tipo: `refused` (recusada), `closed` (conexão fechada antes de qualquer resposta), `cut` (cortada no meio da resposta) e `error` (status 500 ou mais, ou 400 ou mais em uma página que funcionava antes do sinal).
-- `findings[].id` é um destes: `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use-o em scripts, porque os textos podem mudar.
+- `busyConnections` é `null` sem `--busy`. Com ele, traz as mesmas contagens e `closedByServer`, que é 2 quando o servidor fechou as duas.
+- `findings[].id` é um destes: `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `busy-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use-o em scripts, porque os textos podem mudar.
 - `process.server` aparece quando o processo que tem a porta não é o que recebeu o sinal.
 - `notes` são avisos úteis. Não mudam o `ok`.
 
@@ -210,7 +219,7 @@ O 0 não diz nada sobre uma linha que mostra `not observed`, então use `--slow`
 ## O que ele não verifica
 
 - **Só HTTP/1.1, sem TLS.** Nada de HTTP/2, WebSocket ou gRPC, e nenhuma página que exija login: ele envia requisições GET simples, sem opção de cabeçalhos.
-- **Clientes que nunca param de usar uma conexão.** Eles podem manter um servidor ligado para sempre, e isso acontece com o Next.js e o React Router. [Testei cinco servidores](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.pt-BR.md) e escrevi como corrigir.
+- **Clientes que nunca param de usar uma conexão**, a não ser com `--busy`. Eles podem manter um servidor ligado até ele ser morto, e isso acontece com o Next.js e o React Router. [Testei cinco servidores](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.pt-BR.md) e escrevi como corrigir.
 - **O que o seu código faz além de responder**, como tarefas, filas e transações no banco.
 - **O seu balanceador de carga real.** 3 segundos é um palpite. Quanto o seu demora depende de como foi configurado. Alguns, [como o nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream), tentam outro servidor quando a conexão é recusada, e aí ninguém vê erro.
 - **Tráfego pesado.** São cerca de 20 requisições por segundo. Um servidor que para bem com 20 pode falhar com milhares.

@@ -1,5 +1,6 @@
 import http from 'node:http'
 import { performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { version } from './version.ts'
 
 export interface Target {
@@ -90,6 +91,57 @@ export class Connection {
 
   close(): void {
     this.#agent.destroy()
+  }
+}
+
+/** No client asks for more than this, even if the answers are immediate. */
+const BUSY_EVERY_MS = 50
+
+/**
+ * A client that sends the next request as soon as it has the answer, always on the same connection,
+ * until the server closes it. A proxy with constant traffic looks like this to the server.
+ */
+export class BusyClient {
+  readonly #connection = new Connection()
+  readonly #results: Result[] = []
+  #stopping = false
+  #running: Promise<void> | undefined
+  #open = false
+
+  /** The server has not closed the connection yet. */
+  get open(): boolean {
+    return this.#open
+  }
+
+  /** Closed after an answer, with no request on it. */
+  get closedByServer(): boolean {
+    return !this.#open && this.#connection.closedByServer
+  }
+
+  start(target: Target, path: string): void {
+    this.#open = true
+    this.#running = this.#run(target, path)
+  }
+
+  async #run(target: Target, path: string): Promise<void> {
+    do {
+      const result = await this.#connection.get(target, path)
+      this.#results.push(result)
+      await sleep(Math.max(BUSY_EVERY_MS - (result.endedAt - result.startedAt), 0))
+      this.#open = this.#connection.idle
+    } while (this.#open && !this.#stopping)
+  }
+
+  /** Waits for the answer of the last request, and sends no more. */
+  async finish(): Promise<Result[]> {
+    this.#stopping = true
+    await this.#running
+    return this.#results
+  }
+
+  close(): void {
+    this.#stopping = true
+    this.#connection.close()
   }
 }
 

@@ -1,5 +1,6 @@
 import { styleText } from 'node:util'
 import { seconds, shorten } from './report.ts'
+import { BUSY } from './run.ts'
 import type { Count, Report } from './report.ts'
 
 const WIDTH = 80
@@ -23,19 +24,22 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     color ? styleText(style, text, { validateStream: false }) : text
   const width = Math.max(Math.min(columns, WIDTH), 40)
   const { requests, findings, signal, windowMs } = report
-  const { inProgress, reusedConnections, newConnections } = requests
+  const { inProgress, reusedConnections, newConnections, busyConnections } = requests
 
-  const rows: [label: string, text: string, state: 'good' | 'bad' | 'none'][] = [
+  const rows: Labelled[] = [
     ['In progress', ...describe(inProgress)],
     ['Open connections', ...describeReused(reusedConnections)],
     ['New connections', ...describe(newConnections)],
+    ...(busyConnections
+      ? [['Busy connections', ...describeBusy(busyConnections)] as Labelled]
+      : []),
     ['Process', ...describeProcess(report)],
   ]
   const label = 18
   const lines = [
     `${paint('bold', 'lastorders')}  ${shorten(report.command)}`,
     ...wrap(
-      `${signal} to ${report.url}, assuming ${windowMs ? `requests keep arriving for ${windowMs / 1000} s` : 'the traffic stops first'}`,
+      `${signal} to ${report.url}, assuming ${windowMs ? `requests keep arriving for ${windowMs / 1000} s` : 'the traffic stops first'}${busyConnections ? `, and ${BUSY} clients never stop` : ''}`,
       width,
     ).map((line) => paint('dim', line)),
     '',
@@ -47,7 +51,12 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
     for (const line of rest) lines.push(' '.repeat(label) + paint(style, line))
   }
 
-  const all = [inProgress, reusedConnections, newConnections]
+  const all = [
+    inProgress,
+    reusedConnections,
+    newConnections,
+    ...(busyConnections ? [busyConnections] : []),
+  ]
   const sent = all.reduce((sum, item) => sum + item.sent, 0)
   const lost = all.reduce((sum, item) => sum + item.lost, 0)
   lines.push('')
@@ -78,6 +87,7 @@ export function formatReport(report: Report, { color, columns }: FormatOptions):
 }
 
 type Row = [text: string, state: 'good' | 'bad' | 'none']
+type Labelled = [label: string, ...Row]
 
 function describe(count: Count & { notObserved: string | null }): Row {
   if (count.notObserved) return [`not observed: ${count.notObserved}`, 'none']
@@ -94,6 +104,13 @@ function describe(count: Count & { notObserved: string | null }): Row {
 function describeReused(count: Report['requests']['reusedConnections']): Row {
   if (count.sent || count.notObserved) return describe(count)
   return ['closed by the server first, so no request was lost on them', 'good']
+}
+
+function describeBusy(count: NonNullable<Report['requests']['busyConnections']>): Row {
+  const [text, state] = describe({ ...count, notObserved: null })
+  if (state === 'bad') return [text, state]
+  if (count.closedByServer === BUSY) return [`${text}, then closed by the server`, 'good']
+  return [`${text}, and the server never closed them`, 'bad']
 }
 
 function describeProcess({
