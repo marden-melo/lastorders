@@ -41,7 +41,10 @@ The output is real. So is this one, after the fix:
 
 ```js
 process.on('SIGTERM', () => {
-  setTimeout(() => server.close(() => process.exit()), 5000)
+  setTimeout(() => {
+    server.prependListener('request', (req, res) => res.setHeader('Connection', 'close'))
+    server.close(() => process.exit())
+  }, 5000)
 })
 ```
 
@@ -58,6 +61,8 @@ A pub calls last orders before it closes: whoever is inside gets served, and the
 
 The 5 seconds are there to outlast the 3 of the test. In production, wait for as long as your platform goes on sending requests.
 
+The header tells each client that the connection is over. Without it, one that never stops sending requests can keep the server running until it is killed. `--busy` tests that.
+
 ## Why requests still arrive after the signal
 
 In Kubernetes, the signal and the removal from the load balancer [start at the same time](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/). Nobody waits for the other, so some requests are still sent to a server that already got the signal. `--window` is for how long that goes on here, and its 3 seconds are a guess: a refused connection is only a loss if your load balancer still sends one.
@@ -71,6 +76,7 @@ Some setups stop the traffic first, for example with a `preStop` hook that sleep
 | `In progress`      | Do requests that were halfway when the signal arrived get their answer?                               |
 | `Open connections` | A load balancer reuses connections. Are requests on them answered, or cut? If closed first, it's fine |
 | `New connections`  | Are requests that arrive after the signal answered?                                                   |
+| `Busy connections` | Only with `--busy`. Does the server get rid of 2 clients that send a request after the other?         |
 | `Process`          | Did it stop by itself, when, and with which exit code? Or did it have to be killed?                   |
 
 A page has to take at least 200 ms to be caught halfway. Most don't, so say which one does with `--slow`. Without it, that line says `not observed`. If the page in `--slow` turns out to be faster, the exit code is 2, because nothing was tested.
@@ -125,6 +131,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 | Option                |                                                                                                                              |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `--slow <path>`       | A page that takes 200 ms or more, to test requests in progress                                                               |
+| `--busy`              | Also keep 2 connections in use until the server closes them, as a proxy with constant traffic does. Needs `--slow`           |
 | `--url <url>`         | The page to use, such as `/products` or `http://localhost:4000/products`. Without it, lastorders finds the port and uses `/` |
 | `--window <s>`        | How long requests keep arriving after the signal. Default: 3                                                                 |
 | `--grace <s>`         | How long the server has to stop before it is killed. Default: 30                                                             |
@@ -140,7 +147,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 
 ```json
 {
-  "lastorders": "0.2.0",
+  "lastorders": "0.3.0",
   "ok": false,
   "command": "node server.js",
   "url": "http://localhost:3000/",
@@ -175,7 +182,8 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
       },
       "firstLostAtMs": 51,
       "notObserved": null
-    }
+    },
+    "busyConnections": null
   },
   "process": {
     "pid": 16161,
@@ -201,7 +209,8 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 - `ok` is `false` when there are `findings`, and `null` when the test could not be done. In that case the only other fields are `lastorders`, `error` and `output`, with the last lines of the server.
 - `status` is what the page answered before the signal.
 - `how` counts the lost requests by kind: `refused`, `closed` (before any answer), `cut` (in the middle of the answer) and `error` (status 500 or more, or 400 or more from a page that worked before the signal).
-- `findings[].id` is one of `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use it in scripts, because the texts can change.
+- `busyConnections` is `null` without `--busy`. With it, it has the same counts and `closedByServer`, which is 2 when the server closed both.
+- `findings[].id` is one of `ended-at-once`, `in-progress-cut`, `new-requests-lost`, `reused-connections-cut`, `busy-connections-cut`, `server-left-running`, `signal-sent-to-another-process`, `killed-at-grace-period`. Use it in scripts, because the texts can change.
 - `process.server` is there when the process with the port is not the one that got the signal.
 - `notes` are things worth knowing. They don't change `ok`.
 
@@ -210,7 +219,7 @@ A server with no handler also changes. On your computer `SIGTERM` ends it at onc
 ## What it does not check
 
 - **Only HTTP/1.1, without TLS.** No HTTP/2, WebSocket or gRPC, and no page that needs a login: it sends plain GET requests, with no way to add headers.
-- **Clients that never stop using a connection.** They can keep a server running for ever, and it happens with Next.js and React Router. [I tested five servers](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.md) and wrote how to fix it.
+- **Clients that never stop using a connection**, unless you add `--busy`. They can keep a server running until it is killed, and it happens with Next.js and React Router. [I tested five servers](https://github.com/marden-melo/lastorders/blob/main/docs/stopping-node-servers.md) and wrote how to fix it.
 - **What your code does besides answering**, such as jobs, queues and database transactions.
 - **Your real load balancer.** 3 seconds is a guess. How long yours takes depends on how it is set up. Some, [such as nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream), try another server when a connection is refused, and then nobody sees an error.
 - **Heavy traffic.** It makes about 20 requests per second. A server that stops well with 20 can fail with thousands.

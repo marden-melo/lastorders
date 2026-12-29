@@ -14,6 +14,10 @@ const old = new Set<Socket>()
 const server = http.createServer((request, response) => {
   const { pathname, searchParams } = new URL(request.url!, 'http://localhost')
   if (pathname === '/slow') {
+    if (leaving && mode === 'refuse-on-open') {
+      return void response.writeHead(503, { Connection: 'close' }).end()
+    }
+    if (leaving && mode === 'say-close') response.setHeader('Connection', 'close')
     return void setTimeout(() => response.end('slow'), Number(searchParams.get('ms') ?? 600))
   }
   if (pathname === '/slow-at-first') {
@@ -42,7 +46,9 @@ const server = http.createServer((request, response) => {
   if (leaving && mode === 'cut-open-connections' && old.has(request.socket)) {
     return void request.socket.destroy()
   }
-  if (mode === 'no-keep-alive') response.setHeader('Connection', 'close')
+  if (mode === 'no-keep-alive' || (leaving && mode === 'say-close')) {
+    response.setHeader('Connection', 'close')
+  }
   response.end('ok')
 })
 if (mode === 'one-at-a-time') {
@@ -73,6 +79,8 @@ const onSignal: Record<string, () => void> = {
   close,
   'exit-now': () => process.exit(0),
   drain: () => setTimeout(close, ms),
+  // As Fastify does.
+  'refuse-on-open': close,
   'drain-then-cut': () => setTimeout(() => process.exit(0), ms),
   // As NestJS, Puma and Uvicorn do.
   'close-then-signal-again': () =>
@@ -80,6 +88,7 @@ const onSignal: Record<string, () => void> = {
       process.removeAllListeners('SIGTERM')
       process.kill(process.pid, 'SIGTERM')
     }),
+  'say-close': () => setTimeout(close, ms),
   'no-keep-alive': () => setTimeout(close, ms),
   'forget-the-pages': () => setTimeout(close, ms),
   'late-pages': () => setTimeout(close, ms),

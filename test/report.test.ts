@@ -25,6 +25,7 @@ const see = (seen: Partial<Observation>): Observation => ({
   slowPage: { path: '/', takesMs: 2 },
   reused: [],
   connections: { open: 5, closedByServer: 5 },
+  busy: undefined,
   fresh: [],
   root: { pid: 1, command: 'node server.js' },
   server: undefined,

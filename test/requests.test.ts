@@ -155,4 +155,43 @@ describe('what happens to the requests', together, () => {
     assert.equal(seen.requests.inProgress.sent, 0)
     assert.match(seen.requests.inProgress.notObserved!, /too fast/)
   })
+
+  const busy = [...WINDOW, '--busy', '--slow', '/slow', '--grace', '4', '--']
+
+  test('a server that tells busy clients to leave ends by itself', async () => {
+    const seen = await report([...busy, ...server('say-close', '1500')])
+    assert.deepEqual(ids(seen), [])
+    const { sent, answered, closedByServer } = seen.requests.busyConnections!
+    assert.ok(sent >= 2)
+    assert.equal(answered, sent)
+    assert.equal(closedByServer, 2)
+  })
+
+  test('server.close() waits for clients that never stop', async () => {
+    const seen = await report([...busy, ...server('close')])
+    assert.deepEqual(ids(seen), ['killed-at-grace-period'])
+    assert.match(seen.findings[0]!.detail, /2 clients went on using the connections/)
+    assert.match(seen.findings[0]!.fix, /"Connection: close"/)
+    assert.equal(seen.requests.busyConnections!.closedByServer, 0)
+  })
+
+  test('a server that is not waiting for busy clients is not told that it was', async () => {
+    const seen = await report([...busy, ...server('forget-a-timer')])
+    assert.deepEqual(ids(seen), ['killed-at-grace-period'])
+    assert.doesNotMatch(seen.findings[0]!.detail, /went on using/)
+  })
+
+  test('a server that answers busy clients with an error', async () => {
+    const seen = await report([...busy, ...server('refuse-on-open')])
+    assert.deepEqual(ids(seen), ['new-requests-lost', 'busy-connections-cut'])
+    assert.equal(seen.requests.busyConnections!.how.error, 2)
+    assert.match(seen.findings[1]!.title, /got an error as the answer/)
+  })
+
+  test('a server that ends while clients still use their connections', async () => {
+    const seen = await report([...busy, ...server('drain-then-cut', '1500')])
+    assert.deepEqual(ids(seen), ['busy-connections-cut'])
+    assert.equal(seen.requests.busyConnections!.lost, 2)
+    assert.equal(seen.requests.inProgress.lost, 0)
+  })
 })

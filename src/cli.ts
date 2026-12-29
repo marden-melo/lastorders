@@ -19,6 +19,8 @@ const HELP = `
 
   Options
     --slow <path>       a page of yours that takes 200 ms or more, to test requests in progress
+    --busy              also keep 2 connections in use until the server closes them, as a
+                        proxy with constant traffic does. Needs --slow
     --url <url>         the page to use, such as /products or http://localhost:4000/products.
                         Without it, the port is found and the page is /
     --window <s>        how long requests keep arriving after the signal (3)
@@ -67,6 +69,7 @@ function readOptions(own: string[], command: string[]): Options {
         grace: text,
         signal: text,
         'start-timeout': text,
+        busy: { type: 'boolean' },
         logs: { type: 'boolean' },
         json: { type: 'boolean' },
       },
@@ -96,6 +99,12 @@ function readOptions(own: string[], command: string[]): Options {
       `--slow needs a path of the same server, such as /report, not ${values.slow}`,
     )
   }
+  if (values.busy && values.slow === undefined) {
+    throw new UsageError(
+      '--busy needs --slow too, with a page that takes 200 ms or more. On a faster one the ' +
+        'connections could be idle when the signal arrives.',
+    )
+  }
   const signal = values.signal === undefined ? undefined : readSignal(values.signal)
   if (values.signal !== undefined && !signal) {
     throw new UsageError(`There is no signal ${values.signal}. Try SIGTERM or SIGINT.`)
@@ -104,6 +113,7 @@ function readOptions(own: string[], command: string[]): Options {
     command,
     url: readUrl(values.url ?? '/'),
     slow: values.slow === undefined ? undefined : readPath(values.slow),
+    busy: values.busy ?? false,
     signal,
     windowMs: milliseconds('window', 3),
     graceMs: milliseconds('grace', 30),
